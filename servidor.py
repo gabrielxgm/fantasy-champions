@@ -14,6 +14,7 @@ time, e a dos outros só aparece depois que o mercado da rodada fecha. Contas em
 Os dados ficam em cache e são recalculados quando um CSV muda: depois de rodar o coletor, basta atualizar a página.
 """
 import argparse
+import gzip
 import hashlib
 import hmac
 import json
@@ -706,11 +707,30 @@ ROTAS = {"eu": api_eu, "estado": api_estado, "mercado": api_mercado, "time": api
 # ---------------------------------------------------------------- HTTP
 
 class Handler(BaseHTTPRequestHandler):
-    def _enviar(self, corpo, tipo, status=200, cache="no-store"):
+    def _enviar(self, corpo, tipo, status=200, cache="no-store", etag=False):
+        # etag: o navegador guarda a resposta e pergunta se mudou (If-None-Match); sem mudança, vai só um 304 vazio
+        if etag:
+            marca = '"' + hashlib.sha256(corpo).hexdigest()[:20] + '"'
+            if marca in (self.headers.get("If-None-Match") or ""):
+                self.send_response(304)
+                self.send_header("ETag", marca)
+                self.send_header("Cache-Control", cache)
+                self.end_headers()
+                return
+        # texto (HTML, JSON) vai comprimido quando o navegador aceita: ~85% menos dados pela VPN; imagem já vem comprimida
+        comprimir = (status == 200 and len(corpo) > 1024 and not tipo.startswith("image/")
+                     and "gzip" in (self.headers.get("Accept-Encoding") or ""))
+        if comprimir:
+            corpo = gzip.compress(corpo, compresslevel=5)
         self.send_response(status)
         self.send_header("Content-Type", tipo)
         self.send_header("Content-Length", str(len(corpo)))
         self.send_header("Cache-Control", cache)
+        if comprimir:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        if etag:
+            self.send_header("ETag", marca)
         self.end_headers()
         self.wfile.write(corpo)
 
@@ -730,7 +750,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path in ("/", "/index.html"):
-            return self._enviar(pagina_inicial(), "text/html; charset=utf-8")
+            return self._enviar(pagina_inicial(), "text/html; charset=utf-8", cache="no-cache", etag=True)
         # app instalável (PWA): manifesto e ícones, só os arquivos conhecidos da pasta web/
         if u.path == "/manifest.webmanifest":
             return self._enviar((PAGINA.parent / "manifest.webmanifest").read_bytes(), "application/manifest+json", cache="max-age=3600")
