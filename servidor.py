@@ -17,6 +17,7 @@ import argparse
 import hashlib
 import hmac
 import json
+import os
 import re
 import secrets
 import shutil
@@ -27,6 +28,7 @@ from http.cookies import SimpleCookie
 import webbrowser
 from collections import defaultdict
 from datetime import datetime
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from statistics import mean
@@ -41,12 +43,27 @@ except ImportError:
     coletor = None
 
 PAGINA = Path(__file__).resolve().parent / "web" / "index.html"
-TRAVA = threading.Lock()          # uma escrita de cada vez no arquivo de times
-TRAVA_IMAGEM = threading.Lock()   # um download de foto por vez (o SofaScore bloqueia rajadas)
-_cliente_imagens = None
-CONFIG = {"dados": P.PASTA_DADOS, "agora": None, "forcar_mercado": False,
-          "usuarios": Path(__file__).resolve().parent / "usuarios.json",
-          "tailscale": False}   # True: uma conta por pessoa do Tailscale (ligado quando escuta fora do 127.0.0.1)
+# fonte dos dados, mostrada no rodapé: variável FANTASY_FONTE_DADOS ("Nome" ou "Nome|https://site") ou o arquivo
+# fonte_dados.txt ao lado deste (1ª linha o nome, 2ª o endereço). Sem nenhum dos dois, fica o texto genérico da página.
+ARQUIVO_FONTE = PAGINA.parent.parent / "fonte_dados.txt"
+
+
+def pagina_inicial():
+    """index.html com a fonte de dados configurada no rodapé."""
+    html = PAGINA.read_text(encoding="utf-8")
+    if os.environ.get("FANTASY_FONTE_DADOS"):
+        partes = os.environ["FANTASY_FONTE_DADOS"].split("|")
+    elif ARQUIVO_FONTE.exists():
+        partes = ARQUIVO_FONTE.read_text(encoding="utf-8-sig").splitlines()
+    else:
+        partes = []
+    partes = [x.strip() for x in partes if x.strip()]
+    if partes:
+        nome = escape(partes[0])
+        url = partes[1] if len(partes) > 1 and partes[1].startswith(("https://", "http://")) else ""
+        fonte = f'<a href="{escape(url)}" target="_blank" rel="noopener">{nome}</a>' if url else nome
+        html = re.sub(r"<!--FONTE_DADOS-->.*?<!--/FONTE_DADOS-->", lambda m: fonte, html, flags=re.S)
+    return html.encode("utf-8")
 
 
 # Cache dos dados calculados (pontos, preços de todas as rodadas...): recalcular leva ~0,7 s por pedido.
@@ -704,7 +721,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         u = urlparse(self.path)
         if u.path in ("/", "/index.html"):
-            return self._enviar(PAGINA.read_bytes(), "text/html; charset=utf-8")
+            return self._enviar(pagina_inicial(), "text/html; charset=utf-8")
         # app instalável (PWA): manifesto e ícones, só os arquivos conhecidos da pasta web/
         if u.path == "/manifest.webmanifest":
             return self._enviar((PAGINA.parent / "manifest.webmanifest").read_bytes(), "application/manifest+json", cache="max-age=3600")

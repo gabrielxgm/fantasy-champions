@@ -34,6 +34,9 @@ python servidor.py --host IP_DA_VPN      # para os amigos acessarem pela VPN (ex
 Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `FANTASY_IP` (IP para o
 `servidor_automatico.py`, padrão o do Tailscale).
 
+Fonte dos dados no rodapé do site: crie `fonte_dados.txt` com o nome na 1ª linha e o endereço na 2ª
+(ou a variável `FANTASY_FONTE_DADOS="Nome|https://site"`). Sem isso, aparece "fonte configurada no coletor".
+
 Projeto pessoal, sem fins comerciais e sem ligação com a UEFA, o SofaScore ou a Globo. Os dados
 e as imagens não fazem parte deste repositório.
 
