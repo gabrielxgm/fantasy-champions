@@ -360,11 +360,6 @@ class Dados:
                 return r
         return self.rodadas[-1] if self.rodadas else None
 
-    def ajuste_medio(self):
-        """K médio da soma zero nas rodadas encerradas (0 antes da primeira): estimativa para o MPV."""
-        ks = list(getattr(self, "ajustes", {}).values())
-        return sum(ks) / len(ks) if ks else 0.0
-
     def preco_atual(self, pid):
         """Preço para comprar agora: o da rodada aberta (ou o mais recente calculado)."""
         r = self.rodada_aberta() or self.rodada_atual()
@@ -622,7 +617,10 @@ def variacao_preco(preco, bruto, ajuste=0.0):
 
 
 def minimo_para_valorizar(preco, anterior=0.0, jogos_antes=0, rodada=1, preco_inicial=None, var_anterior=0.0, ajuste=0.0):
-    """Pontos que o jogador precisa fazer no próximo jogo para não perder preço (`ajuste` = K esperado da rodada)."""
+    """Pontos que o jogador precisa fazer no próximo jogo para não perder preço.
+    `ajuste` = K da soma zero da rodada, que só se sabe depois dela. O padrão 0 é o melhor palpite: no Cartola o K
+    tem média ~0 (Brasileirões 2025 e 2026), e com K = 0 o MPV acertou se o jogador valorizou ou não em 97% dos
+    casos, um pouco melhor que com a média dos K das rodadas anteriores."""
     w = pesos_valorizacao(jogos_antes, rodada)
     if preco_inicial is None:
         preco_inicial = preco

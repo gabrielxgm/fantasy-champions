@@ -366,8 +366,7 @@ def mpv(dados, pid):
     r = dados.rodada_aberta() or dados.rodada_atual()
     return P.minimo_para_valorizar(dados.preco_atual(pid), dados.ultimo_jogo.get(pid, 0.0),
                                    dados.jogos_disputados.get(pid, 0), dados.ordem_rodada.get(r.numero, 1) if r else 1,
-                                   dados.preco_antes_estreia.get(pid), dados.ultima_variacao.get(pid, 0.0),
-                                   dados.ajuste_medio())
+                                   dados.preco_antes_estreia.get(pid), dados.ultima_variacao.get(pid, 0.0))
 
 
 def info_jogador(dados, j):
