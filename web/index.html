@@ -543,10 +543,10 @@
             <option value="total">mais pontos</option>
             <option value="custo">média por C$</option>
           </select>
-          <span id="f-status" class="status-filtro" title="Status como no Cartola, só pelo que o SofaScore publica (nada presumido). Dá para marcar vários; nenhum marcado = todos.
+          <span id="f-status" class="status-filtro" title="Status como no Cartola, só pelo que foi publicado (fonte: __FONTE_DADOS__), nada presumido. Dá para marcar vários; nenhum marcado = todos.
 Provável: titular na escalação provável ou oficial (sai uns 3 dias antes do jogo)
 Dúvida: marcado como dúvida na escalação
-Lesionado: lesionado no SofaScore, ou fora do jogo por lesão
+Lesionado: lesionado segundo a fonte, ou fora do jogo por lesão
 Suspenso: fora do jogo por suspensão
 Nulo: sem informação, no banco, não relacionado ou fora por outro motivo">
             <button type="button" data-status="provavel">Provável</button><button type="button" data-status="duvida">Dúvida</button><button type="button" data-status="lesionado">Lesionado</button><button type="button" data-status="suspenso">Suspenso</button><button type="button" data-status="nulo">Nulo</button>
@@ -621,6 +621,8 @@ Nulo: sem informação, no banco, não relacionado ou fora por outro motivo">
 <div id="tip"></div>
 
 <script>
+// nome da fonte de dados (o servidor troca o marcador pelo fonte_dados.txt / FANTASY_FONTE_DADOS)
+const FONTE_DADOS = "__FONTE_DADOS__";
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const n2 = v => (v ?? 0).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -869,12 +871,12 @@ function destinoDe(j) {
   return null;
 }
 
-// etiqueta da situação na escalação do próximo jogo (SofaScore); sem escalação publicada, só "lesionado"
+// etiqueta da situação na escalação do próximo jogo (da fonte de dados); sem escalação publicada, só "lesionado"
 function tagSituacao(j) {
   const e = j.escalacao ?? (S.mercado || []).find(m => m.id === j.id)?.escalacao;
   if (!e) return j.lesionado ? ' <span class="tag les">lesionado</span>' : "";
   const qual = e.confirmada ? "confirmado" : "provável";
-  const dica = e.confirmada ? "escalação oficial do jogo" : "escalação provável do SofaScore";
+  const dica = e.confirmada ? "escalação oficial do jogo" : `escalação provável (fonte: ${FONTE_DADOS})`;
   const [cls, txt] = {
     "titular": ["prov", qual], "reserva": ["", e.confirmada ? "banco" : "banco (provável)"],
     "dúvida": ["duv", "dúvida" + (e.motivo ? `: ${e.motivo}` : "")],
@@ -883,7 +885,7 @@ function tagSituacao(j) {
   return ` <span class="tag ${cls}" title="${dica}">${esc(txt)}</span>`;
 }
 
-// status como no Cartola, só com o que o SofaScore publica: escalação (provável/oficial) e lista de lesionados
+// status como no Cartola, só com o que a fonte de dados publica: escalação (provável/oficial) e lista de lesionados
 function statusCartola(j) {
   const e = j.escalacao;
   if (!e) return j.lesionado ? "lesionado" : "nulo";
@@ -1144,7 +1146,7 @@ function desenharLadoJogo() {
       : "Sem estatísticas desse jogo ainda."}</p>`;
     return;
   }
-  const aviso = g.escalacao ? `<p class="suave" style="font-size:12px;margin:8px 0">Escalação ${g.escalacao} do SofaScore. Os pontos aparecem depois do jogo.</p>` : "";
+  const aviso = g.escalacao ? `<p class="suave" style="font-size:12px;margin:8px 0">Escalação ${g.escalacao} (fonte: ${FONTE_DADOS}). Os pontos aparecem depois do jogo.</p>` : "";
   $("#rj-lista").innerHTML = aviso + t.jogadores.map(j => {
     const det = j.pos === "T"
       ? `${esc(j.resultado || "")} · soma dos pontos do time ÷ 11${j.resultado === "vitória" ? " + 1 pela vitória" : ""}`
@@ -1382,7 +1384,7 @@ async function carregarVisao() {
         <span class="tag ${a.pos}">${a.pos}</span> <b>${esc(a.nome)}</b>${a.capitao ? ' <span class="faixa-c">C</span>' : ""}
         <span class="suave">${a.papel === "reserva" ? "reserva · " : ""}${esc(a.texto)}</span></div>`).join("");
     const vazio = v.provaveis_publicadas ? '<p class="pos">Todos os seus escalados estão como prováveis.</p>'
-      : '<p class="suave">O SofaScore ainda não publicou as escalações prováveis desta rodada.</p>';
+      : `<p class="suave">As escalações prováveis desta rodada ainda não foram publicadas (fonte: ${FONTE_DADOS}).</p>`;
     cAlertas = `<div class="card"><h3>Alertas da escalação</h3>${linhas || vazio}</div>`;
   }
 

@@ -58,12 +58,21 @@ def pagina_inicial():
     else:
         partes = []
     partes = [x.strip() for x in partes if x.strip()]
+    nome = "coletor"   # sem configuração: "(fonte: coletor)" nos avisos
     if partes:
-        nome = escape(partes[0])
+        nome = escape(re.sub(r"[\\\x00-\x1f]", "", partes[0]))   # sem barra invertida nem controle (vai numa string JS)
         url = partes[1] if len(partes) > 1 and partes[1].startswith(("https://", "http://")) else ""
         fonte = f'<a href="{escape(url)}" target="_blank" rel="noopener">{nome}</a>' if url else nome
         html = re.sub(r"<!--FONTE_DADOS-->.*?<!--/FONTE_DADOS-->", lambda m: fonte, html, flags=re.S)
-    return html.encode("utf-8")
+    return html.replace("__FONTE_DADOS__", nome).encode("utf-8")
+
+
+TRAVA = threading.Lock()          # uma escrita de cada vez no arquivo de times
+TRAVA_IMAGEM = threading.Lock()   # um download de foto por vez (a fonte de imagens bloqueia rajadas)
+_cliente_imagens = None
+CONFIG = {"dados": P.PASTA_DADOS, "agora": None, "forcar_mercado": False,
+          "usuarios": Path(__file__).resolve().parent / "usuarios.json",
+          "tailscale": False}   # True: uma conta por pessoa do Tailscale (ligado quando escuta fora do 127.0.0.1)
 
 
 # Cache dos dados calculados (pontos, preços de todas as rodadas...): recalcular leva ~0,7 s por pedido.
