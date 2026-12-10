@@ -1,0 +1,25 @@
+# dados pessoais: contas (hash das senhas, logins do Tailscale), times dos amigos, cópias e logs
+usuarios.json
+meus_times.json
+*.json.tmp
+backups/
+*.log
+
+# dados e imagens do SofaScore (coletados com o champions_sofascore.py; não redistribuir)
+dados_champions/
+dados_champions_*/
+
+# anotações locais deste PC
+*.txt
+
+# Python
+__pycache__/
+*.pyc
+
+# instruções do agente de IA (ficam só neste PC)
+CLAUDE.md
+AGENTS.md
+
+# coletor de dados (chama a API do SofaScore) e o agendador dele: ficam só neste PC
+champions_sofascore.py
+coleta_automatica.py
