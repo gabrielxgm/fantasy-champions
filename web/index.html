@@ -1005,7 +1005,7 @@ function desenharMercado() {
     const ja = S.escalados.includes(j.id) || noBanco(j.id);
     const dest = editavel ? destinoDe(j) : null;
     const bolso = !editavel || ja || dest === "reserva" ? "" : j.preco <= saldo + 1e-9 ? "da" : "nao-da";
-    const botao = ja ? `<button class="mini" data-tirar="${j.id}">tirar</button>`
+    const botao = !editavel ? "" : ja ? `<button class="mini" data-tirar="${j.id}">tirar</button>`
       : `<button class="mini" data-por="${j.id}" ${dest ? "" : "disabled"} title="${dest === "reserva" ? "pôr no banco" : "escalar"}">${dest === "reserva" ? "R" : "+"}</button>`;
     return `<tr class="${bolso === "nao-da" ? "sem-saldo" : ""}">
       <td>${botao}</td>
@@ -1240,8 +1240,8 @@ async function abrirJogo(id) {
         <div class="lado esq"><span>${esc(m.nome)}</span><img src="/img/clube/${m.id}" alt="" onerror="this.remove()"></div>
         <b>${placar}</b>
         <div class="lado dir"><img src="/img/clube/${v.id}" alt="" onerror="this.remove()"><span>${esc(v.nome)}</span></div></div>
-      ${g.status === "agendado" ? "" : `<div class="suave">${esc(g.status)}</div>`}
-      <div class="rj-pts"><small>PONTUAÇÃO NO FANTASY</small><div>${pts(m)} <span class="suave">×</span> ${pts(v)}</div></div>
+      ${g.status === "agendado" ? "" : `<div class="suave">${g.parcial_em ? VIVO : ""}${esc(g.status)}${g.parcial_em ? ` · ${horaParcial(g.parcial_em)}` : ""}</div>`}
+      <div class="rj-pts"><small>PONTUAÇÃO NO FANTASY${g.parcial_em ? " (PARCIAL)" : ""}</small><div>${pts(m)} <span class="suave">×</span> ${pts(v)}</div></div>
     </div>
     <div class="rj-abas">${g.times.map((t, i) => `<button data-lado="${i}" class="${i ? "" : "ativo"}">${escudo(t.id)} ${esc(t.nome)}</button>`).join("")}</div>
     <div id="rj-lista"></div>`;
@@ -1455,7 +1455,15 @@ function faltaPara(iso) {
 }
 
 // cronômetro: atualiza a cada segundo os "faltam ..." que estiverem na tela
-setInterval(() => document.querySelectorAll("[data-falta]").forEach(el => el.textContent = faltaPara(el.dataset.falta)), 1000);
+setInterval(() => {
+  document.querySelectorAll("[data-falta]").forEach(el => el.textContent = faltaPara(el.dataset.falta));
+  // a página ficou aberta e o mercado fechou: recarrega para mostrar a rodada em andamento (e travar a escalação)
+  const r = mercadoAberto() && S.estado.rodadas.find(x => x.numero === S.estado.aberta);
+  if (r?.inicio && new Date(r.inicio) <= agoraServidor() && !S.recarregando) {
+    S.recarregando = true;
+    setTimeout(() => location.reload(), 1500);   // um respiro para o servidor virar a rodada
+  }
+}, 1000);
 
 async function carregarVisao() {
   const v = await api("/api/visao");
@@ -1617,6 +1625,8 @@ document.addEventListener("click", e => {
   if (lin && !e.target.closest("[data-jog]")) { lin.classList.toggle("aberta"); return; }
   const t = e.target.closest("[data-aba],[data-por],[data-tirar],[data-cap],[data-luxo],[data-jog],[data-vaga]");
   if (!t) return;
+  // mercado fechado (rodada em andamento): escalar, tirar, capitão e luxo não fazem nada
+  if (!mercadoAberto() && (t.dataset.por || t.dataset.tirar || t.dataset.cap || t.dataset.luxo)) return;
   // ação tomada na ficha do jogador: fecha a ficha e volta para o campo
   if (t.closest("#modal-corpo") && !t.dataset.jog) $("#modal").classList.remove("aberto");
   if (t.dataset.aba) {

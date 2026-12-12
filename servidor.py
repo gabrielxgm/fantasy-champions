@@ -716,6 +716,12 @@ def api_jogo(dados, q):
         raise ValueError("Jogo não encontrado.")
     ordem = {pos: i for i, pos in enumerate("GLZMAT")}
     atu = [a for a in dados.atuacoes if str(a.event_id) == ev]
+    # jogo em andamento (ou acabado, mas a coleta normal ainda não rodou): pontos e placar das parciais
+    vivo = dados.ao_vivo.get(ev) if not atu else None
+    if vivo:
+        atu = [a for a in dados.atuacoes_parciais if str(a.event_id) == ev]
+        p = {**p, "gols_mandante": vivo.get("gols_mandante", ""), "gols_visitante": vivo.get("gols_visitante", ""),
+             "status": "ao vivo" if vivo.get("status") != "encerrado" else "encerrado"}
     prov = dados.provaveis.get(ev)
     times = []
     for lado in ("mandante", "visitante"):
@@ -740,6 +746,7 @@ def api_jogo(dados, q):
     return {"event_id": ev, "data": p["data"], "status": p["status"], "fase": p["fase"],
             "rodada": next((r.numero for r in dados.rodadas if any(j["event_id"] == ev for j in r.jogos)), None),
             "escalacao": (("confirmada" if prov["confirmada"] else "provável") if prov and not atu else None),
+            "parcial_em": (vivo.get("atualizado_em") or "").replace(" ", "T") if vivo and atu else None,
             "fora_do_fantasy": any(j["event_id"] == ev for r in dados.rodadas for j in r.fora), "times": times}
 
 
