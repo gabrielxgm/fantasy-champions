@@ -1,7 +1,7 @@
 {
-  "name": "Fantasy da Champions",
+  "name": "Fantasy da __LIGA__",
   "short_name": "Fantasy",
-  "description": "Fantasy da Champions League, no estilo do Cartola",
+  "description": "Fantasy da __LIGA__, no estilo do Cartola",
   "lang": "pt-BR",
   "start_url": "/",
   "scope": "/",

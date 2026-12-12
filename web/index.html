@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Fantasy da Champions</title>
+<title>Fantasy da __LIGA__</title>
 <!-- app instalável: na tela inicial abre em tela cheia, com ícone próprio -->
 <link rel="manifest" href="/manifest.webmanifest">
 <meta name="theme-color" content="#0e1420">
@@ -46,6 +46,8 @@
   header { display: flex; align-items: center; gap: 24px; padding: 12px 20px; background: var(--painel); border-bottom: 1px solid var(--borda); flex-wrap: wrap; }
   header h1 { font-size: 18px; margin: 0; letter-spacing: .3px; }
   header h1 span { color: var(--destaque); }
+  .sel-liga { background: var(--fundo, #0e1420); color: inherit; border: 1px solid var(--borda); border-radius: 8px;
+              padding: 5px 8px; font: inherit; font-size: 14px; cursor: pointer; }
   nav { display: flex; gap: 4px; }
   nav button { background: none; border: 0; color: var(--suave); padding: 8px 14px; border-radius: 8px; cursor: pointer; font: inherit; }
   nav button.ativo, nav button:hover { background: var(--painel2); color: var(--texto); }
@@ -58,6 +60,24 @@
   .card { background: var(--painel); border: 1px solid var(--borda); border-radius: 12px; padding: 14px; }
   .linha { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
   input, select { background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 8px; padding: 7px 10px; font: inherit; }
+  /* parcial de jogo em andamento: bolinha vermelha piscando ao lado dos pontos */
+  .vivo { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #ff4d4f; margin-right: 4px;
+          vertical-align: middle; animation: piscar 1.6s ease-in-out infinite; }
+  @keyframes piscar { 50% { opacity: .25; } }
+  /* filtro de vários clubes: botão + lista com caixinhas */
+  .multi { position: relative; }
+  .multi-botao { background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 8px; padding: 7px 28px 7px 10px;
+                 font: inherit; cursor: pointer; min-width: 170px; text-align: left; position: relative; }
+  .multi-botao::after { content: "▾"; position: absolute; right: 10px; color: var(--suave); }
+  .multi-botao.marcado { border-color: var(--destaque); }
+  .multi-lista { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; min-width: 240px; max-height: 340px; overflow-y: auto;
+                 background: var(--painel); border: 1px solid var(--borda); border-radius: 8px; padding: 6px; box-shadow: 0 8px 24px #0008; }
+  .multi-lista label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px; cursor: pointer; white-space: nowrap; }
+  .multi-lista label:hover { background: var(--painel2); }
+  .multi-lista input { margin: 0; accent-color: var(--destaque); }
+  .multi-lista img { width: 18px; height: 18px; object-fit: contain; }
+  .multi-lista .multi-acoes { display: flex; justify-content: space-between; padding: 4px 6px 8px; border-bottom: 1px solid var(--borda); margin-bottom: 4px; }
+  .multi-lista .multi-acoes button { background: none; border: 0; color: var(--destaque); cursor: pointer; font: inherit; font-size: 12px; padding: 0; }
   button.btn { background: var(--destaque); color: #1a1a1a; border: 0; border-radius: 8px; padding: 9px 18px; cursor: pointer; font: inherit; font-weight: 600; }
   button.btn:disabled { opacity: .4; cursor: not-allowed; }
   button.mini { background: var(--painel2); color: var(--texto); border: 1px solid var(--borda); border-radius: 6px; padding: 3px 9px; cursor: pointer; font: inherit; font-size: 12px; }
@@ -334,7 +354,10 @@
   .pf-card .nm { flex: 1; } .pf-card .nm b { display: block; font-size: 16px; } .pf-card .nm span { color: var(--suave); font-weight: 600; }
   .pf-card .pt { text-align: right; font-size: 20px; font-weight: 700; }
   .pf-card .pt s { color: var(--suave); }
-  .pf-card .mult { background: #2ea44f; color: #fff; font-size: 11px; padding: 1px 4px; border-radius: 3px; margin: 0 4px; vertical-align: middle; }
+  .pf-card .mult, .fig-val .mult, .na-rodada .mult { background: #2ea44f; color: #fff; font-size: 11px; padding: 1px 4px; border-radius: 3px; margin: 0 4px; vertical-align: middle; }
+  /* capitão no card do campo: pontos ×1,5 total, numa linha só */
+  .fig-val.cap-conta { font-size: 11px; white-space: nowrap; letter-spacing: -.2px; }
+  .fig-val.cap-conta .mult { font-size: 9.5px; padding: 0 3px; margin: 0 2px; }
   .rs h2 { text-align: center; margin: 0; letter-spacing: .5px; }
   .rs .bloco { display: flex; gap: 26px; align-items: center; justify-content: center; padding: 18px 0; border-bottom: 1px solid var(--painel2); }
   .rs .bloco .ic { font-size: 56px; }
@@ -351,6 +374,20 @@
   .cab-jog .foto { width: 84px; height: 84px; font-size: 24px; margin: 0; }
   .cab-jog h2 { margin: 0 0 4px; font-size: 22px; }
   .bandeira { width: 18px; height: 18px; vertical-align: -4px; margin-left: 4px; border-radius: 50%; }
+  /* scouts do jogador na rodada em andamento (ficha), no estilo das parciais do Cartola */
+  .na-rodada { background: var(--painel2); border-radius: 12px; padding: 12px 14px; margin: 0 0 16px; }
+  .na-rodada .nr-cab { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .na-rodada .nr-cab small { color: var(--suave); }
+  .na-rodada .nr-pts { font-size: 26px; font-weight: 800; }
+  .na-rodada .nr-lista { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 6px; margin-top: 10px; }
+  .na-rodada .nr-sc { display: flex; align-items: center; gap: 8px; background: var(--painel); border-radius: 8px; padding: 6px 10px; }
+  .na-rodada .nr-sig { font-weight: 800; font-size: 12px; min-width: 30px; text-align: center; border-radius: 6px; padding: 2px 4px; }
+  .na-rodada .nr-sig.pos { background: #1f6f43; color: #d9ffe9; }
+  .na-rodada .nr-sig.neg { background: #7a2630; color: #ffe1e4; }
+  .na-rodada .nr-desc { flex: 1; font-size: 13px; }
+  .na-rodada .nr-val { font-weight: 700; font-size: 13px; white-space: nowrap; }
+  .na-rodada .nr-var { display: flex; align-items: center; justify-content: flex-end; gap: 6px; font-size: 18px; font-weight: 800; margin-top: 4px; }
+  .na-rodada .nr-var svg { width: 28px; height: 28px; flex: none; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 16px 0; }
   .tiles div { background: var(--painel2); border-radius: 10px; padding: 8px 12px; }
   .tiles small { color: var(--suave); font-size: 11.5px; }
@@ -422,6 +459,8 @@
                       background: var(--painel2); border-top: 1px solid var(--borda); border-radius: 16px 16px 0 0; padding: 14px 14px calc(22px + env(safe-area-inset-bottom)); max-height: 80vh; overflow: auto;
                       box-shadow: 0 -10px 30px rgba(0,0,0,.5); }
     .filtros.aberta select, .filtros.aberta input { width: 100% !important; }
+    .filtros.aberta .multi-botao { width: 100%; }
+    .filtros.aberta .multi-lista { position: static; max-height: 40vh; box-shadow: none; margin-top: 4px; }
     .mp-folha-topo { display: flex; justify-content: space-between; align-items: center; }
     .mp-aplicar { width: 100%; padding: 12px; }
     #painel-mercado th:nth-child(3), #painel-mercado td:nth-child(3), #painel-mercado th:nth-child(5), #painel-mercado td:nth-child(5),
@@ -462,7 +501,7 @@
 <!-- TELA DE LOGIN: aparece no lugar do jogo enquanto ninguém entrou -->
 <div id="tela-login">
   <form class="login-card" id="form-login" autocomplete="on">
-    <h1>Fantasy da <span>Champions</span></h1>
+    <h1>Fantasy da <span class="nome-liga">__LIGA__</span></h1>
     <div class="login-abas">
       <button type="button" data-modo="entrar" class="ativo">Entrar</button>
       <button type="button" data-modo="cadastro">Criar conta</button>
@@ -480,7 +519,8 @@
   </form>
 </div>
 <header>
-  <h1>Fantasy da <span>Champions</span></h1>
+  <h1>Fantasy da <span class="nome-liga">__LIGA__</span></h1>
+  <select id="sel-liga" class="sel-liga" title="Modo: cada liga tem o seu time, o seu mercado e o seu ranking"></select>
   <nav>
     <button data-aba="visao" class="ativo">Visão geral</button>
     <button data-aba="escalacao">Escalação</button>
@@ -533,7 +573,10 @@
         <div class="filtros" id="filtros">
           <div class="so-cel mp-folha-topo"><b>Filtros</b><button class="mini" id="mp-limpar-filtros">Limpar filtros</button></div>
           <select id="f-pos"><option value="">Todas as posições</option></select>
-          <select id="f-clube"><option value="">Todos os clubes</option></select>
+          <div class="multi" id="f-clube">
+            <button type="button" class="multi-botao" id="f-clube-botao">Todos os clubes</button>
+            <div class="multi-lista" id="f-clube-lista" hidden></div>
+          </div>
           <input id="f-max" type="number" step="0.5" min="0" placeholder="preço máx." style="width:100px">
           <select id="f-ordem">
             <option value="media">maior média</option>
@@ -623,6 +666,10 @@ Nulo: sem informação, no banco, não relacionado ou fora por outro motivo">
 <script>
 // nome da fonte de dados (o servidor troca o marcador pelo fonte_dados.txt / FANTASY_FONTE_DADOS)
 const FONTE_DADOS = "__FONTE_DADOS__";
+// modos (ligas): a mesma conta joga em todas, com um time em cada; a escolhida fica guardada neste aparelho
+const LIGAS = __LIGAS__;
+const LIGA = LIGAS[localStorage.getItem("liga")] ? localStorage.getItem("liga") : Object.keys(LIGAS)[0];
+const NOME_LIGA = LIGAS[LIGA];
 const $ = s => document.querySelector(s);
 const esc = t => String(t ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const n2 = v => (v ?? 0).toLocaleString("pt-BR", {minimumFractionDigits: 2, maximumFractionDigits: 2});
@@ -634,7 +681,18 @@ const semAcento = t => String(t).normalize("NFD").replace(/[̀-ͯ]/g, "").toLowe
 const iniciais = nome => { const p = String(nome).split(/\s+/).filter(Boolean); return ((p[0]?.[0] || "") + (p.length > 1 ? p[p.length - 1][0] : "")).toUpperCase(); };
 // escudo do clube (baixado pelo servidor na primeira vez); some se não houver
 const escudo = id => id ? `<img class="escudo" src="/img/clube/${id}" alt="" onerror="this.remove()">` : "";
-const foto = j => `<div class="foto">${esc(iniciais(j.nome))}<img src="${j.pos === "T" ? `/img/tecnico/${-j.id}` : `/img/jogador/${j.id}`}" alt="" onerror="this.remove()"></div>`;
+// quem não tem foto na fonte de dados ganha uma silhueta genérica (cabeça e ombros, sem rosto)
+const SEM_FOTO = "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">
+  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b9c2cc"/><stop offset="1" stop-color="#8d98a5"/></linearGradient></defs>
+  <ellipse cx="50" cy="38" rx="17" ry="20" fill="url(#g)"/>
+  <path d="M43 56h14v8l-7 4-7-4z" fill="url(#g)"/>
+  <path d="M8 104c2-22 16-34 30-38l12 9 12-9c14 4 28 16 30 38z" fill="url(#g)"/></svg>`);
+// parciais (jogos em andamento): marcador e hora da última atualização (o card do campo fica sem o marcador)
+const VIVO = '<span class="vivo" title="parcial: jogo em andamento (provisório até o fim do jogo)"></span>';
+const MULT_TXT = () => "×" + String(S.estado.mult_capitao).replace(".", ",");
+const ptsCapitao = (bruto, total) => `<span class="suave">${n2(bruto)}</span><span class="mult">${MULT_TXT()}</span>${n2(total)}`;
+const horaParcial = iso => iso ? `parcial das ${iso.slice(11, 16)}` : "";
+const foto = j => `<div class="foto">${esc(iniciais(j.nome))}<img src="${j.pos === "T" ? `/img/tecnico/${-j.id}` : `/img/jogador/${j.id}`}" alt="" onerror="this.onerror=null;this.src=SEM_FOTO"></div>`;
 const POS_BANCO = ["G", "L", "Z", "M", "A"];
 const bancoVazio = () => ({G: null, L: null, Z: null, M: null, A: null});
 
@@ -646,6 +704,7 @@ const S = {
 };
 
 async function api(caminho, opcoes) {
+  caminho += (caminho.includes("?") ? "&" : "?") + "liga=" + encodeURIComponent(LIGA);
   const r = await fetch(caminho, opcoes);
   const j = await r.json();
   if (!r.ok) throw new Error(j.erro || r.statusText);
@@ -655,7 +714,16 @@ async function api(caminho, opcoes) {
 function mercadoAberto() { return S.estado && S.estado.aberta != null; }
 
 // ------------------------------------------------------------ carga
+function prepararLiga() {
+  document.title = "Fantasy da " + NOME_LIGA;
+  document.querySelectorAll(".nome-liga").forEach(e => e.textContent = NOME_LIGA);
+  const sel = $("#sel-liga");
+  sel.innerHTML = Object.entries(LIGAS).map(([k, n]) => `<option value="${k}"${k === LIGA ? " selected" : ""}>${esc(n)}</option>`).join("");
+  sel.onchange = () => { localStorage.setItem("liga", sel.value); location.reload(); };
+}
+
 async function iniciar() {
+  prepararLiga();
   S.eu = await api("/api/eu");
   S.estado = await api("/api/estado");
   S.desvioRelogio = new Date(S.estado.agora) - Date.now();
@@ -679,8 +747,10 @@ async function iniciar() {
   if (S.estado.simulado) $("#aviso-sim").textContent = "simulando " + dataBR(S.estado.agora);
   const posOpts = Object.entries(S.estado.posicoes).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   $("#f-pos").innerHTML += posOpts; $("#p-pos").innerHTML += posOpts;
-  const clubes = [...new Set(S.mercado.map(j => j.time))].sort();
-  $("#f-clube").innerHTML += clubes.map(c => `<option>${esc(c)}</option>`).join("");
+  const idClube = Object.fromEntries(S.mercado.map(j => [j.time, j.time_id]));
+  const clubes = Object.keys(idClube).filter(c => idClube[c]).sort((a, b) => a.localeCompare(b));   // sem "sem clube" (time_id 0)
+  $("#f-clube-lista").innerHTML = `<div class="multi-acoes"><button type="button" data-multi="todos">marcar todos</button><button type="button" data-multi="limpar">limpar</button></div>`
+    + clubes.map(c => `<label><input type="checkbox" value="${esc(c)}">${idClube[c] ? `<img src="/img/clube/${idClube[c]}" alt="" onerror="this.remove()">` : ""}${esc(c)}</label>`).join("");
 
   const opClubes = '<option value="">-</option>' + S.estado.clubes.map(c => `<option value="${c.id}">${esc(c.nome)}</option>`).join("");
   S.opClubes = opClubes;
@@ -733,6 +803,7 @@ const COR_STATUS = {provavel: ["var(--verde)", "provável"], duvida: ["var(--des
                     nulo: ["var(--suave)", "nulo"]};
 // no campo, o card ganha um contorno na cor da situação: provável, dúvida, lesionado, suspenso ou nulo
 function statusSilhueta(j) {
+  if (j.pos === "T") return null;   // técnico não tem escalação provável nem lesão: sem contorno
   // sem escalação publicada, "nulo" é só falta de informação: aí não tem contorno (só se estiver lesionado)
   if (!j.escalacao) return j.lesionado ? "lesionado" : null;
   return statusCartola(j);
@@ -752,7 +823,7 @@ function cardCheio(j, o) {
     const conta = o.papel === "titular" ? !i.substituido_por : !!i.entrou_no_lugar_de;
     if (i.situacao === "pendente") valor = '<span class="suave">--</span>';
     else if (i.bruto == null) valor = '<span class="suave">–</span>';
-    else valor = conta ? n2(i.pontos) : `<span class="suave">${n2(i.bruto)}</span>`;
+    else valor = conta ? (cap ? ptsCapitao(i.bruto, i.pontos) : n2(i.pontos)) : `<span class="suave">${n2(i.bruto)}</span>`;
     if (i.substituido_por) { selo = '<span class="fig-selo sai" title="saiu: o reserva entrou no lugar">↓</span>'; classes.push("saiu"); }
     if (i.entrou_no_lugar_de) selo = '<span class="fig-selo entra" title="entrou no lugar do titular">↑</span>';
     if (o.papel === "reserva" && !i.entrou_no_lugar_de) classes.push("saiu");
@@ -778,7 +849,7 @@ function cardCheio(j, o) {
     </div>
     ${botaoC}${botaoLuxo}${tirar}
     <div class="fig-nome link" data-jog="${j.id}" title="${esc(j.nome)} · ${esc(j.time)}">${esc(nomeCurto(j.nome))}</div>
-    <div class="fig-val">${valor}</div>
+    <div class="fig-val${cap && i && i.bruto != null ? " cap-conta" : ""}">${valor}</div>
   </div>`;
 }
 
@@ -843,7 +914,8 @@ function desenhar() {
     const linhas = [...(esc_?.jogadores || []), ...(esc_?.banco || []).filter(b => b.entrou_no_lugar_de)]
       .filter(l => !l.substituido_por);
     $("#bt-grande").innerHTML = `${fim ? "Pontuação final" : "Pontuação parcial"}: <span class="${corPts(esc_?.total)}">${esc_ ? n2(esc_.total) : "-"}</span>`;
-    $("#bt-sub").textContent = esc_ ? `${linhas.filter(l => l.bruto != null).length}/12 atletas pontuados` : "Sem escalação nesta rodada";
+    $("#bt-sub").textContent = esc_ ? [`${linhas.filter(l => l.bruto != null).length}/12 atletas pontuados`,
+      fim ? "" : horaParcial(S.estado.parcial_em)].filter(Boolean).join(" · ") : "Sem escalação nesta rodada";
   }
   $("#contagem").textContent = "";
   $("#salvar").disabled = !editavel;
@@ -873,6 +945,7 @@ function destinoDe(j) {
 
 // etiqueta da situação na escalação do próximo jogo (da fonte de dados); sem escalação publicada, só "lesionado"
 function tagSituacao(j) {
+  if (j.pos === "T") return "";     // os status (provável, nulo, lesionado...) não se aplicam ao técnico
   const e = j.escalacao ?? (S.mercado || []).find(m => m.id === j.id)?.escalacao;
   if (!e) return j.lesionado ? ' <span class="tag les">lesionado</span>' : "";
   const qual = e.confirmada ? "confirmado" : "provável";
@@ -902,12 +975,22 @@ function cabeNoBancoAlvo(j) {
   return j.pos === S.alvo.pos && (teto == null || j.preco <= teto + 1e-9);
 }
 
+// clubes marcados no filtro (vazio = todos)
+function clubesMarcados() {
+  return [...document.querySelectorAll("#f-clube-lista input:checked")].map(c => c.value);
+}
+function atualizarBotaoClubes() {
+  const m = clubesMarcados(), b = $("#f-clube-botao");
+  b.textContent = !m.length ? "Todos os clubes" : m.length === 1 ? m[0] : `${m.length} clubes`;
+  b.classList.toggle("marcado", m.length > 0);
+}
+
 function desenharMercado() {
-  const pos = $("#f-pos").value, clube = $("#f-clube").value, nome = semAcento($("#f-nome").value);
+  const pos = $("#f-pos").value, clubes = clubesMarcados(), nome = semAcento($("#f-nome").value);
   const max = parseFloat($("#f-max").value), ordem = $("#f-ordem").value;
   const status = [...document.querySelectorAll("#f-status button.ativa")].map(b => b.dataset.status);
-  let lista = S.mercado.filter(j =>
-    (!pos || j.pos === pos) && (!clube || j.time === clube) && (!status.length || status.includes(statusCartola(j))) && cabeNoBancoAlvo(j) &&
+  let lista = S.mercado.filter(j => j.time_id &&   // técnico sem clube (time_id 0) não joga: fica fora do mercado
+    (!pos || j.pos === pos) && (!clubes.length || clubes.includes(j.time)) && (!status.length || j.pos === "T" || status.includes(statusCartola(j))) && cabeNoBancoAlvo(j) &&
     (isNaN(max) || j.preco <= max) && (!nome || semAcento(j.nome).includes(nome)));
   const chave = {
     media: j => j.media, ultima: j => j.ultima ?? -99, preco: j => j.preco, barato: j => -j.preco,
@@ -1040,6 +1123,38 @@ function graficoPreco(hist, precoAtual) {
 }
 
 // ------------------------------------------------------------ painel do jogador
+// rodada em andamento: pontos e scouts do jogador nela (oficiais ou parciais), como nas parciais do Cartola
+// valorizando / desvalorizando: estimativa da variação se o jogo terminasse com os pontos de agora
+function varRodada(r) {
+  if (r.variacao == null) return "";
+  const v = r.variacao;
+  // seta de tendência: zigue-zague com ponta triangular, subindo (valoriza) ou descendo (desvaloriza)
+  const seta = v === 0 ? "" : `<svg viewBox="0 0 24 24" aria-hidden="true"${v < 0 ? ' style="transform:scaleY(-1)"' : ""}>
+    <polyline points="2.5,18.5 8.5,11 12.5,15.5 18,9" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <polygon points="15,5.5 22,4 20.5,11" fill="currentColor" stroke="currentColor" stroke-width="1" stroke-linejoin="round"/></svg>`;
+  return `<div class="nr-var ${v > 0 ? "pos" : v < 0 ? "neg" : "suave"}" title="Estimativa com os pontos de agora (mínimo para valorizar: ${n2(r.mpv)})">${seta}${v > 0 ? "+" : ""}${n2(v)}</div>`;
+}
+
+function blocoNaRodada(j) {
+  const r = j.na_rodada;
+  if (!r) return "";
+  const titulo = `<div><b>Rodada ${r.rodada}</b> <small>${esc(r.jogo || "")}</small></div>`;
+  if (r.pontos == null)
+    return `<div class="na-rodada"><div class="nr-cab">${titulo}<span class="suave">${esc(r.situacao)}</span></div></div>`;
+  const qtd = s => s.qtd > 1 ? ` <span class="suave">×${s.qtd}</span>` : "";
+  const minhas = S.time?.rodada === r.rodada ? [...(S.time?.escalacao?.jogadores || []), ...(S.time?.escalacao?.banco || [])] : [];
+  const capitao = minhas.find(l => l.id === j.id && l.capitao);
+  const total = capitao ? `<span class="nr-pts" style="font-size:20px">${ptsCapitao(r.pontos, capitao.pontos)}</span>`
+    : `<span class="nr-pts ${corPts(r.pontos)}">${n2(r.pontos)}</span>`;
+  const lista = r.scouts.length ? `<div class="nr-lista">${r.scouts.map(s => `<div class="nr-sc">
+      <span class="nr-sig ${s.pontos >= 0 ? "pos" : "neg"}">${s.sigla}</span><span class="nr-desc">${esc(s.descricao)}${qtd(s)}</span>
+      <span class="nr-val ${corPts(s.pontos)}">${sinal(s.pontos)}</span></div>`).join("")}</div>`
+    : j.pos === "T" ? `<div class="suave" style="margin-top:8px">Soma dos jogadores do time ÷ 11${r.resultado === "vitória" ? " + 1 pela vitória" : ""} (${esc(r.resultado)})</div>`
+    : `<div class="suave" style="margin-top:8px">Sem scouts até agora.</div>`;
+  return `<div class="na-rodada"><div class="nr-cab">${titulo}
+      <div style="text-align:right">${r.parcial ? VIVO : ""}${total}${varRodada(r)}</div></div>
+    ${lista}</div>`;
+}
 async function abrirJogador(id) {
   const j = await api("/api/jogador?id=" + id);
   const maxAbs = Math.max(1, ...j.scouts.map(s => Math.abs(s.pontos)));
@@ -1070,13 +1185,14 @@ async function abrirJogador(id) {
       <button class="mini" id="fechar">fechar ✕</button>
     </div>
     ${acoes}
+    ${blocoNaRodada(j)}
     <div class="tiles">
       <div><small>Preço</small><b>${cs(j.preco)}</b></div>
       <div title="Pontos que precisa fazer no próximo jogo para não perder preço"><small>Mínimo para valorizar</small><b>${n2(j.mpv)}</b></div>
       <div><small>Última variação</small><b>${sinal(j.var)}</b></div>
       <div><small>Média</small><b>${n2(j.media)}</b></div>
       <div><small>Jogos</small><b>${j.jogos}</b></div>
-      <div><small>Minutos por jogo</small><b>${j.jogos ? Math.round(j.minutos / j.jogos) : "-"}</b></div>
+      ${j.pos === "T" ? "" : `<div><small>Minutos por jogo</small><b>${j.jogos ? Math.round(j.minutos / j.jogos) : "-"}</b></div>`}
     </div>
     ${j.historico.length ? `<div class="graficos">
       <div class="grafico"><h4>Pontos por rodada</h4>${graficoPontos(j.historico)}</div>
@@ -1084,12 +1200,12 @@ async function abrirJogador(id) {
     </div>` : ""}
     ${j.pos === "T" ? `<div class="secao"><h4>Como o técnico pontua</h4>
       <p class="suave" style="margin:0">Soma dos pontos dos jogadores do time que ele comandou na partida ÷ 11, mais 1 ponto se o time vencer. O preço e o histórico são dele: vão junto se ele trocar de clube.</p></div>` : `
-    <div class="secao"><h4>Scouts na Champions</h4>
+    <div class="secao"><h4>Scouts na ${esc(NOME_LIGA)}</h4>
       ${scouts.length ? `<table><thead><tr><th>Scout</th><th></th><th class="num">Qtd</th><th class="num">Pontos</th><th style="width:35%"></th></tr></thead><tbody>
       ${scouts.map(s => `<tr><td><b>${s.sigla}</b></td><td class="suave">${esc(s.descricao)}</td><td class="num">${s.qtd}</td>
         <td class="num">${sinal(s.pontos)}</td>
         <td><span class="barrinha" style="width:${Math.max(3, Math.abs(s.pontos) / maxAbs * 100)}%;background:${s.pontos >= 0 ? "var(--verde)" : "var(--vermelho)"}"></span></td></tr>`).join("")}
-      </tbody></table>` : `<p class="suave">Ainda não entrou em campo nesta Champions.</p>`}
+      </tbody></table>` : `<p class="suave">Ainda não entrou em campo nesta ${esc(NOME_LIGA)}.</p>`}
     </div>`}
     ${j.historico.some(h => h.pontos != null) ? `<div class="secao"><h4>Jogo a jogo</h4>
       <table><thead><tr><th>Rod</th><th>Jogo</th><th class="num">Min</th><th class="num">Preço</th><th class="num">Var</th><th class="num">Pts</th><th>Scouts</th></tr></thead><tbody>
@@ -1213,13 +1329,13 @@ function desenharPontos() {
   S.pgPontos = Math.min(Math.max(0, S.pgPontos), paginas - 1);
   const ini = S.pgPontos * POR_PAGINA;
   const linhas = todas.slice(ini, ini + POR_PAGINA);
-  $("#p-info").textContent = [d.fase, d.status === "encerrada" ? "" : d.status,
+  $("#p-info").textContent = [d.fase, d.status === "encerrada" ? "" : d.status, horaParcial(d.parcial_em),
     paginas > 1 ? `mostrando ${ini + 1}–${ini + linhas.length} de ${todas.length}` : ""].filter(Boolean).join(" · ");
   $("#pg-pontos-cima").innerHTML = $("#pg-pontos-baixo").innerHTML = botoesPagina(S.pgPontos, paginas);
   $("#lista-pontos").innerHTML = linhas.map((l, i) => `<tr><td class="suave">${ini + i + 1}</td><td><span class="tag ${l.pos}">${l.pos}</span></td>
     <td class="link" data-jog="${l.id}">${esc(l.nome)}</td><td class="suave">${esc(l.time)}</td>
     <td class="suave">x ${esc(l.adversario)} (${l.mando === "casa" ? "C" : "F"})</td><td class="num">${l.minutos}</td>
-    <td class="num"><b>${n2(l.pontos)}</b></td><td class="suave">${esc(l.scouts)}</td></tr>`).join("");
+    <td class="num">${l.parcial ? VIVO : ""}<b>${n2(l.pontos)}</b></td><td class="suave">${esc(l.scouts)}</td></tr>`).join("");
 }
 
 // ------------------------------------------------------------ meu perfil
@@ -1281,11 +1397,12 @@ function listaPerfil(e) {
       : !conta ? `<s>${n2(j.bruto)}</s>`
       : cap ? `<span class="suave">${n2(j.bruto)}</span><span class="mult">×${String(S.estado.mult_capitao).replace(".", ",")}</span><span class="${corPts(j.pontos)}">${n2(j.pontos)}</span>`
       : `<span class="${corPts(j.pontos)}">${n2(j.pontos)}</span>`;
+    const pts2 = j.situacao === "parcial" && j.bruto != null ? VIVO + pts : pts;
     return `<div class="pf-card">${cap ? '<span class="cap">C</span>' : ""}${foto(j)}
       ${sobe ? '<span class="seta sobe">↑</span>' : desce ? '<span class="seta desce">↓</span>' : ""}
       <div class="nm"><b class="link" data-jog="${j.id}">${esc(j.nome)}${j.id === e.luxo ? ' <span title="reserva de luxo">★</span>' : ""}</b>
         <span>${SIGLA_POS[j.pos] || j.pos}</span> <span style="font-weight:400">${escudo(j.time_id)} ${esc(sigClube(j))}</span></div>
-      <div class="pt">${pts}</div></div>`;
+      <div class="pt">${pts2}</div></div>`;
   };
   return `<h4>TITULARES</h4>${titulares.map(j => card(j, true)).join("")}
     ${reservas.length ? `<h4>RESERVAS</h4>${reservas.map(j => card(j, false)).join("")}` : ""}`;
@@ -1417,13 +1534,22 @@ async function carregarRanking() {
   const d = await api("/api/ranking");
   $("#rk-titulo").textContent = `Ranking até a rodada ${d.rodada}`;
   $("#rk-rod").textContent = `Rodada ${d.rodada}`;
+  const rk = S.estado.rodadas.find(r => r.numero === d.rodada);
+  if (rk?.status === "em andamento" && S.estado.parcial_em) $("#rk-titulo").textContent += ` (${horaParcial(S.estado.parcial_em)})`;
   $("#lista-ranking").innerHTML = d.linhas.length ? d.linhas.map((l, i) => `<tr><td>${i + 1}</td><td><span class="link" data-pftime="${esc(l.time)}" title="ver o perfil">${escudo(l.clube)} ${esc(l.time)}</span></td>
     <td class="num"><b>${n2(l.total)}</b></td><td class="num">${n2(l.na_rodada)}</td><td class="num">${cs(l.patrimonio)}</td></tr>`).join("")
     : `<tr><td colspan="5" class="suave">Nenhum time ainda. Escale o seu na aba Escalação.</td></tr>`;
 }
 
-const linhaJogo = j => `<div data-jogo="${j.event_id}" title="ver o resumo do jogo"><span>${escudo(j.mandante_id)} ${esc(j.mandante)} <b>${j.gols_mandante}</b> x <b>${j.gols_visitante}</b> ${esc(j.visitante)} ${escudo(j.visitante_id)}</span>
-        <span class="suave">${j.status === "encerrado" ? "" : esc(j.status)}</span></div>`;
+// jogo com parcial (em andamento): mostra o placar do momento e a hora da atualização
+const linhaJogo = j => {
+  const p = j.status !== "encerrado" && j.parcial;
+  const gm = p ? p.gols_mandante : j.gols_mandante, gv = p ? p.gols_visitante : j.gols_visitante;
+  const st = p ? `${VIVO}${p.status === "encerrado" ? "encerrado (parcial)" : "ao vivo"} · ${horaParcial(p.atualizado_em)}`
+    : j.status === "encerrado" ? "" : esc(j.status);
+  return `<div data-jogo="${j.event_id}" title="ver o resumo do jogo"><span>${escudo(j.mandante_id)} ${esc(j.mandante)} <b>${gm}</b> x <b>${gv}</b> ${esc(j.visitante)} ${escudo(j.visitante_id)}</span>
+        <span class="suave">${st}</span></div>`;
+};
 
 function montarRodadas() {
   $("#lista-rodadas").innerHTML = S.estado.rodadas.slice().reverse().map(r => `
@@ -1673,7 +1799,7 @@ function fecharMercadoCel() {
   $("#filtros").classList.remove("aberta");
 }
 function contarFiltros() {
-  const n = ["#f-pos", "#f-clube", "#f-max"].filter(id => $(id).value).length
+  const n = ["#f-pos", "#f-max"].filter(id => $(id).value).length + (clubesMarcados().length ? 1 : 0)
     + document.querySelectorAll("#f-status button.ativa").length;
   $("#mp-filtrar").textContent = n ? `Filtrar (${n})` : "Filtrar";
 }
@@ -1682,19 +1808,31 @@ $("#mp-voltar").addEventListener("click", () => { S.alvo = null; fecharMercadoCe
 $("#mp-filtrar").addEventListener("click", () => $("#filtros").classList.toggle("aberta"));
 $("#mp-aplicar").addEventListener("click", () => { $("#filtros").classList.remove("aberta"); contarFiltros(); desenharMercado(); });
 $("#mp-limpar-filtros").addEventListener("click", () => {
-  ["#f-clube", "#f-max"].forEach(id => $(id).value = "");
+  $("#f-max").value = "";
+  document.querySelectorAll("#f-clube-lista input:checked").forEach(c => c.checked = false);
+  atualizarBotaoClubes();
   if (!S.alvo) $("#f-pos").value = "";
   document.querySelectorAll("#f-status button.ativa").forEach(b => b.classList.remove("ativa"));
   contarFiltros(); desenharMercado();
 });
-["#f-pos", "#f-clube", "#f-max"].forEach(id => $(id).addEventListener("change", contarFiltros));
+["#f-pos", "#f-max"].forEach(id => $(id).addEventListener("change", contarFiltros));
 $("#f-status").addEventListener("click", contarFiltros);
 $("#limpar").addEventListener("click", () => {
   if ((S.escalados.length || Object.values(S.reservas).some(Boolean)) && !confirm("Limpar a escalação inteira?")) return;
   S.escalados = []; S.capitao = null; S.reservas = bancoVazio(); S.luxo = null; S.alvo = null;
   mostrarMsg("", ""); desenhar();
 });
-["#f-pos", "#f-clube", "#f-ordem"].forEach(s => $(s).addEventListener("change", desenharMercado));
+["#f-pos", "#f-ordem"].forEach(s => $(s).addEventListener("change", desenharMercado));
+// filtro de clubes: abre/fecha a lista, marca/desmarca e fecha ao clicar fora
+$("#f-clube-botao").addEventListener("click", () => { $("#f-clube-lista").hidden = !$("#f-clube-lista").hidden; });
+$("#f-clube-lista").addEventListener("change", () => { atualizarBotaoClubes(); contarFiltros(); desenharMercado(); });
+$("#f-clube-lista").addEventListener("click", e => {
+  const acao = e.target.dataset?.multi;
+  if (!acao) return;
+  document.querySelectorAll("#f-clube-lista input").forEach(c => c.checked = acao === "todos");
+  atualizarBotaoClubes(); contarFiltros(); desenharMercado();
+});
+document.addEventListener("click", e => { if (!e.target.closest("#f-clube")) $("#f-clube-lista").hidden = true; });
 $("#f-status").addEventListener("click", e => {
   const b = e.target.closest("button[data-status]");
   if (b) { b.classList.toggle("ativa"); desenharMercado(); }

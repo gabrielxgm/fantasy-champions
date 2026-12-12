@@ -21,13 +21,14 @@ Para testar com jogos passados sem mexer nos times de verdade:
 import argparse
 import json
 import sys
+import threading
 import unicodedata
 from datetime import datetime
 from pathlib import Path
 
 import pontuacao as P
 
-ARQ_TIMES = Path(__file__).resolve().parent / "meus_times.json"
+ARQ_TIMES = P.RAIZ / P.LIGA["times"]   # muda com --liga
 
 
 # ---------------------------------------------------------------- utilidades
@@ -115,17 +116,26 @@ def achar_jogador(dados, texto):
 
 # ---------------------------------------------------------------- times salvos
 
+# o servidor atende as ligas ao mesmo tempo: cada pedido (thread) diz qual arquivo de times usar
+_pedido = threading.local()
+
+
+def arquivo_times():
+    return getattr(_pedido, "arquivo_times", None) or ARQ_TIMES
+
+
 def ler_times():
-    if not ARQ_TIMES.exists():
+    arq = arquivo_times()
+    if not arq.exists():
         return {}
-    return json.loads(ARQ_TIMES.read_text(encoding="utf-8"))
+    return json.loads(arq.read_text(encoding="utf-8"))
 
 
 gravar_json = P.gravar_json   # temporário + troca (fica no pontuacao, que também grava os valores congelados)
 
 
 def salvar_times(times):
-    gravar_json(ARQ_TIMES, times)
+    gravar_json(arquivo_times(), times)
 
 
 def pegar_time(times, nome):
@@ -165,14 +175,17 @@ def pontos_time(dados, esc, numero):
     - O reserva (comum ou de luxo) que entra no lugar do capitão herda o capitão (×1,5).
       Se faltaram dois titulares da mesma posição e um é o capitão, o reserva entra no lugar do capitão.
     - Enquanto o jogo de alguém não terminou ("pendente"), nada é trocado envolvendo esse jogador.
+    - Jogo em andamento com parcial (--so-ao-vivo): quem já entrou fica "parcial" e conta com os pontos do
+      momento; como no pendente, nenhuma troca envolvendo ele até a coleta trazer o jogo encerrado.
 
     Devolve (linhas, total). Cada linha é um dict com pid, papel ("titular"/"reserva"), pos,
-    bruto (pontos do jogador ou None), situacao ("jogou"/"nao_jogou"/"pendente"),
+    bruto (pontos do jogador ou None), situacao ("jogou"/"nao_jogou"/"pendente"/"parcial"),
     pontos (o que conta para o time), capitao (quem pontua ×1,5 no fim, inclusive o reserva que herdou)
     e, nas trocas, "substituido_por" / "entrou_no_lugar_de".
     """
     r = dados.rodada(numero)
     pr = dados.pontos_rodada.get(numero, {})
+    pp = dados.parciais.get(numero, {})
     pendentes = {int(j[k]) for j in (r.jogos if r else []) if j["status"] in ("agendado", "ao vivo")
                  for k in ("mandante_id", "visitante_id")}
 
@@ -181,6 +194,8 @@ def pontos_time(dados, esc, numero):
         j = dados.jogadores.get(pid)
         if pid in pr:
             sit = "jogou"
+        elif pid in pp:
+            return {"pid": pid, "papel": papel, "pos": j.posicao if j else "", "bruto": pp[pid], "situacao": "parcial"}
         elif j and j.time_id in pendentes:
             sit = "pendente"
         else:
@@ -281,7 +296,7 @@ def cmd_jogador(dados, args):
         print(f"Valor de mercado: €{j.valor_eur / 1e6:.1f}M (preço por valor C$ {P.preco_por_valor(j.valor_eur):.2f})")
     ant = dados.anterior.get(j.player_id)
     if ant:
-        print(f"Champions 25/26: {ant[0]} jogos, média {ant[1]:.2f}")
+        print(f"Temporada anterior: {ant[0]} jogos, média {ant[1]:.2f}")
     print(f"Preço inicial: C$ {P.preco_inicial(j.valor_eur, ant):.2f}")
     print(f"Preço atual: C$ {dados.preco_atual(j.player_id):.2f}   Média: {media(dados, j.player_id):.2f}\n")
     linhas = []
@@ -293,7 +308,7 @@ def cmd_jogador(dados, args):
     if linhas:
         tabela(["Rod", "Jogo", "Min", "Preço", "Var", "Pts", "Scouts"], linhas, alinhar_direita=(0, 2, 3, 4, 5))
     else:
-        print("Ainda não entrou em campo nesta Champions.")
+        print(f"Ainda não entrou em campo nesta {P.LIGA['nome']}.")
 
 
 def cmd_pontos(dados, args):
@@ -505,7 +520,7 @@ def cmd_regras(dados, args):
     print(f"Formações: {', '.join(P.FORMACOES)}")
     print(f"\nPatrimônio inicial: C$ {P.PATRIMONIO_INICIAL:.0f}. Preço inicial pelo valor de mercado "
           f"(antes do fator x{P.FATOR_PRECO_INICIAL}: €1M = C${P.preco_por_valor(1e6):g}, €10M = C${P.preco_por_valor(1e7):g}, "
-          f"€100M = C${P.preco_por_valor(1e8):g}), misturado com a média na Champions anterior.")
+          f"€100M = C${P.preco_por_valor(1e8):g}), misturado com a média na temporada anterior.")
     print("Depois de cada rodada: bruto = a x pontos + b x pontos do jogo anterior + c x preço")
     print("  + d x preço inicial + e x variação anterior; variação = bruto - K x preço, com K escolhido para a soma")
     print("  das variações de quem jogou dar zero na rodada (como no Cartola: o que uns ganham, outros perdem).")
@@ -528,13 +543,21 @@ def main():
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(errors="replace")
 
-    ap = argparse.ArgumentParser(description="Fantasy da Champions no estilo Cartola.")
+    # --liga primeiro: ela muda os padrões das outras opções (pasta de dados e arquivo dos times)
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--liga", choices=list(P.LIGAS), default=P.LIGA["chave"])
+    P.usar_liga(pre.parse_known_args()[0].liga)
+    ARQ_TIMES = P.RAIZ / P.LIGA["times"]
+
+    ap = argparse.ArgumentParser(description=f"Fantasy da {P.LIGA['nome']} no estilo Cartola.")
+    ap.add_argument("--liga", choices=list(P.LIGAS), default=P.LIGA["chave"],
+                    help="modo: " + ", ".join(f"{k} ({v['nome']})" for k, v in P.LIGAS.items()))
     ap.add_argument("--dados", default=str(P.PASTA_DADOS), help="pasta com os CSVs do coletor")
     ap.add_argument("--forcar-mercado", action="store_true",
                     help="abre o mercado da próxima rodada mesmo com uma rodada em andamento (para testar)")
     ap.add_argument("--agora", help='simula outra data, ex.: "2026-10-01 12:00" (para testar com jogos passados; '
                                     'só enxerga jogos e estatísticas até essa data)')
-    ap.add_argument("--times", default=str(ARQ_TIMES), help="arquivo onde ficam os times (padrão: meus_times.json)")
+    ap.add_argument("--times", default=str(ARQ_TIMES), help=f"arquivo onde ficam os times (padrão: {P.LIGA['times']})")
     sub = ap.add_subparsers(dest="comando", required=True)
 
     sub.add_parser("rodadas", help="lista as rodadas e o status do mercado")

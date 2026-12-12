@@ -21,6 +21,14 @@ arquivos...) e rode `python coletor.py`. Ele grava os CSVs (UTF-8 com BOM) que o
 | `elencos.csv` | `time_id, time, player_id, jogador, posicao, posicao_detalhada, valor_mercado_eur, lesionado, pais` |
 | `tecnicos.csv`, `tecnicos_jogos.csv` | técnico atual de cada clube e de cada jogo |
 | `escalacoes_provaveis.csv` | escalações prováveis dos próximos jogos (opcional) |
+| `partidas_ao_vivo.csv`, `estatisticas_ao_vivo.csv` | parciais dos jogos em andamento, mesmas colunas de `partidas.csv` (+ `atualizado_em`) e `estatisticas_jogadores.csv` (opcional) |
+
+Parciais: se esses dois arquivos existirem, os jogos ainda não encerrados no `partidas.csv` aparecem com pontos
+provisórios (campo, ficha, ranking e aba Pontuação). Eles não mudam média, preço nem valorização.
+
+Outras ligas: `LIGAS`, no topo do `pontuacao.py`, define cada modo (Champions por padrão e La Liga), com a
+pasta de dados e o arquivo de times de cada um. O site tem um seletor de liga, e a mesma conta tem um time em
+cada liga. Champions agrupa as rodadas por data; liga de pontos corridos usa a coluna `rodada` do `partidas.csv`.
 
 ```bash
 python coletor.py                        # gera os CSVs com a sua fonte de dados
@@ -29,6 +37,7 @@ python cartola.py mercado --pos M        # jogadores com preço, média e próxi
 python cartola.py regras                 # regras de pontuação e valorização
 python servidor.py                       # interface web em http://localhost:8000
 python servidor.py --host IP_DA_VPN      # para os amigos acessarem pela VPN (ex.: Tailscale)
+python cartola.py --liga laliga ranking  # linha de comando em outra liga
 ```
 
 Variáveis opcionais: `FANTASY_FUSO` (fuso das datas, padrão o do sistema) e `FANTASY_IP` (IP para o

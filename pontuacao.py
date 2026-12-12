@@ -17,10 +17,35 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
-PASTA_DADOS = Path(__file__).resolve().parent / "dados_champions"
-# Champions anterior (25/26), só para o preço inicial; gerada com
-#   python champions_sofascore.py --temporada 25/26 --saida dados_champions_2526 --sem-elencos
-PASTA_TEMPORADA_ANTERIOR = Path(__file__).resolve().parent / "dados_champions_2526"
+RAIZ = Path(__file__).resolve().parent
+# Modos (ligas) do mesmo site: a mesma conta joga em todas, com um time por liga (cada liga tem a sua pasta de dados e
+# o seu arquivo de times). valendo_desde: na rodada que contém essa hora, os jogos que começam antes dela não valem
+# (o fantasy da liga começou no meio da rodada).
+#   rodadas "datas": jogos agrupados por data (Champions: ida e volta do mata-mata viram rodadas separadas, e os
+#                    jogos das 18:45 do primeiro dia não valem)
+#   rodadas "numero": pela rodada do campeonato (coluna rodada do partidas.csv); jogo adiado e remarcado para
+#                     longe do resto da rodada fica fora (não vale), como no Cartola
+# A temporada anterior (só para o preço inicial) é gerada com, por exemplo:
+#   python champions_sofascore.py --torneio 8 --temporada 25/26 --saida dados_laliga_2526 --sem-elencos
+LIGAS = {
+    "champions": {"nome": "Champions", "torneio": 7, "dados": "dados_champions", "anterior": "dados_champions_2526",
+                  "times": "meus_times.json", "rodadas": "datas"},
+    "laliga": {"nome": "La Liga", "torneio": 8, "dados": "dados_laliga", "anterior": "dados_laliga_2526",
+               "times": "times_laliga.json", "rodadas": "numero",
+               "valendo_desde": "2026-12-12 14:30"},   # rodada 16 a partir de Málaga x Barcelona
+}
+LIGA_PADRAO = "champions"
+
+
+def usar_liga(nome):
+    """Escolhe o modo (chave de LIGAS): troca as pastas de dados usadas por padrão."""
+    global LIGA, PASTA_DADOS, PASTA_TEMPORADA_ANTERIOR
+    LIGA = dict(LIGAS[nome], chave=nome)
+    PASTA_DADOS = RAIZ / LIGA["dados"]
+    PASTA_TEMPORADA_ANTERIOR = RAIZ / LIGA["anterior"]
+
+
+usar_liga(os.environ.get("FANTASY_LIGA") or LIGA_PADRAO)
 # valor de mercado usado no preço inicial, guardado na primeira vez em que o jogador (ou a vaga de técnico)
 # aparece com valor. Fica na pasta dos dados. Apagar o arquivo recongela tudo com os valores do momento.
 ARQ_VALORES_CONGELADOS = "valores_congelados.json"
@@ -341,6 +366,11 @@ class Dados:
     # event_id -> {"confirmada": bool, "jogadores": {player_id: (situação, motivo)}}
     # situação: titular, reserva, fora ou dúvida. Jogador do time fora da lista = não relacionado
     provaveis: dict = field(default_factory=dict)
+    # parciais dos jogos em andamento (partidas_ao_vivo.csv + estatisticas_ao_vivo.csv): provisórias, só para
+    # acompanhar a rodada. Não entram em atuacoes, média, preço, valorização nem no fechamento da rodada
+    parciais: dict = field(default_factory=dict)       # rodada -> {player_id: pontos parciais}
+    atuacoes_parciais: list = field(default_factory=list)
+    ao_vivo: dict = field(default_factory=dict)        # event_id -> linha de partidas_ao_vivo.csv (placar, status...)
 
     def rodada(self, numero):
         return next((r for r in self.rodadas if r.numero == numero), None)
@@ -395,25 +425,56 @@ def data(texto):
 
 # ---------------------------------------------------------------- rodadas
 
-def montar_rodadas(partidas, agora, forcar_mercado=False):
-    jogos = sorted((p for p in partidas if p["status"] != "cancelado" and p["data"]),
-                   key=lambda p: p["data"])
-    rodadas, atual, anterior = [], [], None
+def agrupar_por_data(jogos):
+    """Jogos (em ordem de data) em blocos: mais de INTERVALO_ENTRE_RODADAS entre dois jogos abre outro bloco."""
+    blocos, atual, anterior = [], [], None
     for p in jogos:
         quando = data(p["data"])
         if anterior and quando - anterior > INTERVALO_ENTRE_RODADAS:
-            rodadas.append(atual)
+            blocos.append(atual)
             atual = []
         atual.append(p)
         anterior = quando
     if atual:
-        rodadas.append(atual)
+        blocos.append(atual)
+    return blocos
+
+
+def rodadas_por_numero(jogos):
+    """Liga por pontos corridos: (jogos que valem, jogos fora) de cada rodada do campeonato, em ordem de data.
+    Vale o maior bloco de jogos próximos da rodada; jogo adiado e remarcado para longe dele fica fora."""
+    por_numero = defaultdict(list)
+    for p in jogos:
+        por_numero[p.get("rodada") or p["fase"]].append(p)
+    grupos = []
+    for js in por_numero.values():
+        principal = max(agrupar_por_data(js), key=len)
+        grupos.append((principal, [p for p in js if p not in principal]))
+    return sorted(grupos, key=lambda g: g[0][0]["data"])
+
+
+def montar_rodadas(partidas, agora, forcar_mercado=False, liga=None):
+    cfg = liga or LIGA
+    jogos = sorted((p for p in partidas if p["status"] != "cancelado" and p["data"]),
+                   key=lambda p: p["data"])
+    if cfg["rodadas"] == "numero":
+        grupos = rodadas_por_numero(jogos)
+    else:
+        grupos = []
+        for todos in agrupar_por_data(jogos):
+            dia1 = todos[0]["data"][:10]
+            js = [p for p in todos if not (p["data"][:10] == dia1 and fora_do_fantasy(p))] or todos
+            grupos.append((js, [p for p in todos if p not in js]))
+
+    if cfg.get("valendo_desde"):
+        desde = data(cfg["valendo_desde"])
+        for i, (js, fora) in enumerate(grupos):
+            if data(js[0]["data"]) < desde <= data(js[-1]["data"]):
+                grupos[i] = ([p for p in js if data(p["data"]) >= desde], fora + [p for p in js if data(p["data"]) < desde])
 
     resultado = []
-    for n, todos in enumerate(rodadas, 1):
-        dia1 = todos[0]["data"][:10]
-        js = [p for p in todos if not (p["data"][:10] == dia1 and fora_do_fantasy(p))] or todos
-        r = Rodada(n, js, data(js[0]["data"]), data(js[-1]["data"]), fora=[p for p in todos if p not in js])
+    for n, (js, fora) in enumerate(grupos, 1):
+        r = Rodada(n, js, data(js[0]["data"]), data(js[-1]["data"]), fora=fora)
         pendentes = [j for j in js if j["status"] in ("agendado", "ao vivo")]
         if not pendentes:
             r.status = "encerrada"     # jogo adiado não segura a rodada
@@ -578,16 +639,16 @@ def congelar_valores(pasta, jogadores):
 _cache_anterior = {}
 
 
-def medias_temporada_anterior(pasta=PASTA_TEMPORADA_ANTERIOR):
+def medias_temporada_anterior(pasta=None, liga=None):
     """player_id -> (jogos, média) na Champions anterior, pelas mesmas regras de pontuação.
     Vazio se a pasta não existir. Fica em memória enquanto o CSV não mudar."""
-    pasta = Path(pasta)
+    pasta = Path(pasta or PASTA_TEMPORADA_ANTERIOR)
     arq = pasta / "estatisticas_jogadores.csv"
     if not arq.exists() or not (pasta / "partidas.csv").exists():
         return {}
     chave = (str(pasta), arq.stat().st_mtime)
     if chave not in _cache_anterior:
-        ant = carregar(pasta, agora=datetime(2100, 1, 1), temporada_anterior=False, congelar=False)
+        ant = carregar(pasta, agora=datetime(2100, 1, 1), temporada_anterior=False, congelar=False, liga=liga)
         soma = defaultdict(lambda: [0, 0.0])
         for a in ant.atuacoes:
             soma[a.player_id][0] += 1
@@ -664,8 +725,10 @@ def calcular_precos(dados):
 
 # ---------------------------------------------------------------- carga geral
 
-def carregar(pasta=PASTA_DADOS, agora=None, forcar_mercado=False, temporada_anterior=True, congelar=True):
-    pasta = Path(pasta)
+def carregar(pasta=None, agora=None, forcar_mercado=False, temporada_anterior=True, congelar=True, liga=None):
+    """liga: chave de LIGAS (padrão: a escolhida com usar_liga). Define as rodadas e a temporada anterior."""
+    cfg = dict(LIGAS[liga], chave=liga) if liga else LIGA
+    pasta = Path(pasta or RAIZ / cfg["dados"])
     agora = agora or datetime.now()
     partidas = ler_csv(pasta / "partidas.csv")
     if not partidas:
@@ -681,7 +744,7 @@ def carregar(pasta=PASTA_DADOS, agora=None, forcar_mercado=False, temporada_ante
     todas_estatisticas = estatisticas
     estatisticas = [l for l in estatisticas if data(l["data"]) <= agora]
 
-    rodadas = montar_rodadas(partidas, agora, forcar_mercado)
+    rodadas = montar_rodadas(partidas, agora, forcar_mercado, cfg)
     rodada_do_jogo = {j["event_id"]: r.numero for r in rodadas for j in r.jogos}
 
     # jogadores: o elenco manda; quem só aparece nas estatísticas entra com o último time em que jogou
@@ -794,10 +857,59 @@ def carregar(pasta=PASTA_DADOS, agora=None, forcar_mercado=False, temporada_ante
     for a in atuacoes:
         pr = dados.pontos_rodada.setdefault(a.rodada, {})
         pr[a.player_id] = round(pr.get(a.player_id, 0) + a.pontos, 2)
-    dados.anterior = medias_temporada_anterior() if temporada_anterior else {}
+    dados.anterior = medias_temporada_anterior(RAIZ / cfg["anterior"], cfg["chave"]) if temporada_anterior else {}
     dados.provaveis = ler_provaveis(pasta, partidas)
+    ler_parciais(dados, pasta, rodada_do_jogo, tecnico_do_jogo, atual, agora)
     calcular_precos(dados)
     return dados
+
+
+def ler_parciais(dados, pasta, rodada_do_jogo, tecnico_do_jogo, atual, agora):
+    """Pontos provisórios dos jogos que a coleta normal ainda não trouxe como encerrados, a partir das parciais
+    (champions_sofascore.py --so-ao-vivo). Mesmas regras de scouts, com o placar do momento (SG e GS provisórios)."""
+    status = {p["event_id"]: p["status"] for p in dados.partidas}
+    vivos = {p["event_id"]: p for p in ler_csv(pasta / "partidas_ao_vivo.csv")
+             if status.get(p["event_id"]) not in (None, "encerrado") and p["event_id"] in rodada_do_jogo
+             and p.get("data") and data(p["data"]) <= agora and data(p.get("atualizado_em") or p["data"]) <= agora}
+    if not vivos:
+        return
+    estat = [l for l in ler_csv(pasta / "estatisticas_ao_vivo.csv")
+             if l["event_id"] in vivos and int(l["player_id"]) in dados.jogadores]
+    gs = {}
+    for p in vivos.values():
+        gm, gv = int(num(p, "gols_mandante")), int(num(p, "gols_visitante"))
+        gs[(p["event_id"], p["mandante_id"])], gs[(p["event_id"], p["visitante_id"])] = gv, gm
+    goleiro = {}
+    for l in estat:
+        if dados.jogadores[int(l["player_id"])].posicao == "G":
+            chave = (l["event_id"], l["time_id"])
+            if chave not in goleiro or num(l, "minutesPlayed") > goleiro[chave][1]:
+                goleiro[chave] = (l["player_id"], num(l, "minutesPlayed"))
+    atu = []
+    for l in estat:
+        pid, chave = int(l["player_id"]), (l["event_id"], l["time_id"])
+        sc = calcular_scouts(l, dados.jogadores[pid].posicao, gs.get(chave, 0), goleiro.get(chave, (None,))[0] == l["player_id"])
+        atu.append(Atuacao(pid, int(l["event_id"]), rodada_do_jogo[l["event_id"]], int(l["time_id"]), l["adversario"],
+                           l["mando"], int(num(l, "minutesPlayed")), sc, pontos_de(sc)))
+    # técnico: mesma conta, com o placar do momento (o +1 da vitória vale para quem está ganhando)
+    soma = {}
+    for a in atu:
+        soma[(a.event_id, a.time_id)] = soma.get((a.event_id, a.time_id), 0) + a.pontos
+    for ev, p in vivos.items():
+        gm, gv = int(num(p, "gols_mandante")), int(num(p, "gols_visitante"))
+        for tid, adv, mando, pro, contra in ((int(p["mandante_id"]), p["visitante"], "casa", gm, gv),
+                                             (int(p["visitante_id"]), p["mandante"], "fora", gv, gm)):
+            mid = tecnico_do_jogo.get((ev, tid)) or atual.get(tid)
+            if (int(ev), tid) not in soma or not mid or id_tecnico(mid) not in dados.jogadores:
+                continue
+            pts = round(soma[(int(ev), tid)] / DIVISOR_TECNICO + (BONUS_VITORIA_TECNICO if pro > contra else 0), 2)
+            res = "vitória" if pro > contra else "empate" if pro == contra else "derrota"
+            atu.append(Atuacao(id_tecnico(mid), int(ev), rodada_do_jogo[ev], tid, adv, mando, 90, {}, pts, res))
+    dados.ao_vivo = vivos
+    dados.atuacoes_parciais = atu
+    for a in atu:
+        pr = dados.parciais.setdefault(a.rodada, {})
+        pr[a.player_id] = round(pr.get(a.player_id, 0) + a.pontos, 2)
 
 
 def ler_provaveis(pasta, partidas):

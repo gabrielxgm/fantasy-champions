@@ -26,3 +26,8 @@ coleta_automatica.py
 
 # fonte de dados mostrada no rodapé do site (só deste PC)
 fonte_dados.txt
+
+# outras ligas (modo --liga): dados, times e contas ficam só neste PC
+dados_*/
+times_*.json
+usuarios_*.json

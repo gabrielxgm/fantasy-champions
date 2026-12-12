@@ -51,7 +51,8 @@ ARQUIVO_FONTE = PAGINA.parent.parent / "fonte_dados.txt"
 
 def pagina_inicial():
     """index.html com a fonte de dados configurada no rodapé."""
-    html = PAGINA.read_text(encoding="utf-8")
+    html = PAGINA.read_text(encoding="utf-8").replace("__LIGA__", escape(P.LIGAS[P.LIGA_PADRAO]["nome"]))
+    html = html.replace("__LIGAS__", json.dumps({k: v["nome"] for k, v in P.LIGAS.items()}, ensure_ascii=False))
     if os.environ.get("FANTASY_FONTE_DADOS"):
         partes = os.environ["FANTASY_FONTE_DADOS"].split("|")
     elif ARQUIVO_FONTE.exists():
@@ -71,9 +72,43 @@ def pagina_inicial():
 TRAVA = threading.Lock()          # uma escrita de cada vez no arquivo de times
 TRAVA_IMAGEM = threading.Lock()   # um download de foto por vez (a fonte de imagens bloqueia rajadas)
 _cliente_imagens = None
-CONFIG = {"dados": P.PASTA_DADOS, "agora": None, "forcar_mercado": False,
+CONFIG = {"dados": P.RAIZ / P.LIGAS[P.LIGA_PADRAO]["dados"], "times": None, "agora": None, "forcar_mercado": False,
           "usuarios": Path(__file__).resolve().parent / "usuarios.json",
           "tailscale": False}   # True: uma conta por pessoa do Tailscale (ligado quando escuta fora do 127.0.0.1)
+
+
+def pasta_dados(liga):
+    """Pasta dos CSVs da liga (a da liga padrão pode vir de --dados, para testes)."""
+    return Path(CONFIG["dados"]) if liga == P.LIGA_PADRAO else P.RAIZ / P.LIGAS[liga]["dados"]
+
+
+def arquivo_times(liga):
+    """Times da liga. Com --times (testes), as outras ligas usam o mesmo nome com _<liga> no fim."""
+    if CONFIG["times"] is None:
+        return P.RAIZ / P.LIGAS[liga]["times"]
+    base = Path(CONFIG["times"])
+    return base if liga == P.LIGA_PADRAO else base.with_name(f"{base.stem}_{liga}{base.suffix}")
+
+
+def liga_do_pedido(q):
+    liga = q.get("liga") or P.LIGA_PADRAO
+    if liga not in P.LIGAS:
+        raise ValueError("Liga desconhecida.")
+    C._pedido.arquivo_times = arquivo_times(liga)   # ler_times/salvar_times deste pedido usam o arquivo da liga
+    return liga
+
+
+def garantir_time(u, liga):
+    """A mesma conta joga em todas as ligas: na primeira vez numa liga, cria o time (mesmo nome) no arquivo dela."""
+    times = C.ler_times()
+    if any(C.sem_acento(n) == C.sem_acento(u["time"]) for n in times):
+        return
+    with TRAVA:
+        times = C.ler_times()
+        if not any(C.sem_acento(n) == C.sem_acento(u["time"]) for n in times):
+            times[u["time"]] = {"criado_em": datetime.now().isoformat(timespec="seconds"), "escalacoes": {},
+                                "usuario": u["usuario"]}
+            C.salvar_times(times)
 
 
 # Cache dos dados calculados (pontos, preços de todas as rodadas...): recalcular leva ~0,7 s por pedido.
@@ -81,12 +116,12 @@ CONFIG = {"dados": P.PASTA_DADOS, "agora": None, "forcar_mercado": False,
 # hora de algum jogo começar (é o que fecha o mercado e muda o status da rodada). Os times e as contas não
 # entram aqui: são lidos a cada pedido. As rotas só leem os dados, então o mesmo objeto serve a todos.
 TRAVA_CARGA = threading.Lock()
-_cache = {"chave": None, "dados": None, "valido_ate": None}
+_cache = {}   # liga -> {"chave", "dados", "valido_ate"}
 
 
-def _assinatura_dados():
+def _assinatura_dados(liga):
     arqs = []
-    for pasta in (Path(CONFIG["dados"]), P.PASTA_TEMPORADA_ANTERIOR):
+    for pasta in (pasta_dados(liga), P.RAIZ / P.LIGAS[liga]["anterior"]):
         if pasta.is_dir():
             for a in pasta.iterdir():
                 if a.suffix in (".csv", ".json") and a.is_file():
@@ -102,17 +137,33 @@ def _proximo_inicio(dados, agora):
     return min(futuras) if futuras else None
 
 
-def carregar():
+def carregar(liga=None):
+    liga = liga or P.LIGA_PADRAO
     agora = CONFIG["agora"] or datetime.now()
-    chave = _assinatura_dados()
+    chave = _assinatura_dados(liga)
     with TRAVA_CARGA:
-        c = _cache
+        c = _cache.setdefault(liga, {"chave": None, "dados": None, "valido_ate": None})
         if c["dados"] is not None and c["chave"] == chave and (c["valido_ate"] is None or agora < c["valido_ate"]):
             return c["dados"]
-        dados = P.carregar(CONFIG["dados"], CONFIG["agora"], CONFIG["forcar_mercado"])
+        dados = P.carregar(pasta_dados(liga), CONFIG["agora"], CONFIG["forcar_mercado"], liga=liga)
         # a chave é a de antes da carga: se a própria carga gravou algo (valores congelados), recarrega uma vez
         c.update(chave=chave, dados=dados, valido_ate=_proximo_inicio(dados, agora))
         return dados
+
+
+def manter_cache_quente(intervalo=10):
+    """Em segundo plano, a cada `intervalo` segundos, recalcula a liga cujos dados mudaram (coleta nova) ou que
+    passou da hora de um jogo começar. Assim o recálculo (~1 s) não cai no pedido de ninguém."""
+    avisado = set()
+    while True:
+        for liga in P.LIGAS:
+            try:
+                carregar(liga)
+            except (Exception, SystemExit) as e:   # liga sem dados ainda, CSV no meio de uma troca...
+                if liga not in avisado:
+                    print(f"cache da {P.LIGAS[liga]['nome']}: {e}", flush=True)
+                    avisado.add(liga)
+        time.sleep(intervalo)
 
 
 def baixar_imagem(metodo, *args):
@@ -126,15 +177,24 @@ def baixar_imagem(metodo, *args):
         return getattr(_cliente_imagens, metodo)(*args)
 
 
+def pasta_imagens():
+    """Fotos, escudos e bandeiras ficam numa pasta só (os ids do SofaScore são os mesmos em todas as ligas)."""
+    return Path(CONFIG["dados"]) / "imagens"
+
+
+def linhas_de_todas_as_ligas(nome):
+    return [l for liga in P.LIGAS for l in P.ler_csv(pasta_dados(liga) / nome)]
+
+
 def foto_tecnico(mid):
     """Foto do técnico (id do SofaScore = -player_id no fantasy), baixada e guardada como a dos jogadores."""
-    pasta = Path(CONFIG["dados"]) / "imagens"
+    pasta = pasta_imagens()
     arq = pasta / "manager" / f"{int(mid)}.png"
     if arq.exists():
         return arq
     # só baixa técnico conhecido (atual de um clube ou que comandou algum jogo), não qualquer id pedido
     conhecidos = {l.get("tecnico_id") for nome in ("tecnicos.csv", "tecnicos_jogos.csv")
-                  for l in P.ler_csv(Path(CONFIG["dados"]) / nome)}
+                  for l in linhas_de_todas_as_ligas(nome)}
     if str(int(mid)) not in conhecidos:
         return None
     return baixar_imagem("imagem", "manager", int(mid), pasta)
@@ -142,7 +202,7 @@ def foto_tecnico(mid):
 
 def escudo_clube(time_id):
     """Escudo do clube em dados_champions/imagens/team/, baixado do SofaScore só na primeira vez."""
-    pasta = Path(CONFIG["dados"]) / "imagens"
+    pasta = pasta_imagens()
     arq = pasta / "team" / f"{int(time_id)}.png"
     if arq.exists():
         return arq
@@ -152,12 +212,12 @@ def escudo_clube(time_id):
 def bandeira_pais(codigo):
     """Bandeira do país (alpha2 do SofaScore) em dados_champions/imagens/flag/, baixada só na primeira vez.
     Só países que aparecem no elencos.csv ou no tecnicos.csv, não qualquer código pedido."""
-    pasta = Path(CONFIG["dados"]) / "imagens"
+    pasta = pasta_imagens()
     arq = pasta / "flag" / f"{codigo}.png"
     if arq.exists():
         return arq
     if codigo not in {l.get("pais") for nome in ("elencos.csv", "tecnicos.csv")
-                      for l in P.ler_csv(Path(CONFIG["dados"]) / nome)}:
+                      for l in linhas_de_todas_as_ligas(nome)}:
         return None
     return baixar_imagem("bandeira", codigo, pasta)
 
@@ -165,7 +225,7 @@ def bandeira_pais(codigo):
 def foto_jogador(pid):
     """Foto do jogador em dados_champions/imagens/player/. Baixa do SofaScore só na primeira vez,
     pelo cliente do coletor (mesma pausa, sem paralelismo), e depois serve do disco."""
-    pasta = Path(CONFIG["dados"]) / "imagens"
+    pasta = pasta_imagens()
     arq = pasta / "player" / f"{pid}.png"
     if arq.exists():
         return arq
@@ -190,32 +250,43 @@ def salvar_usuarios(us):
 
 def copia_de_seguranca(motivo):
     """Cópia dos dois JSON (contas e times) antes de mudanças que mexem nos dois; guarda as 30 últimas."""
-    pasta = Path(C.ARQ_TIMES).resolve().parent / "backups"
+    pasta = Path(CONFIG["usuarios"]).resolve().parent / "backups"
     pasta.mkdir(exist_ok=True)
     marca = datetime.now().strftime("%Y%m%d-%H%M%S")
-    for arq in (Path(C.ARQ_TIMES), Path(CONFIG["usuarios"])):
+    for arq in (*(arquivo_times(liga) for liga in P.LIGAS), Path(CONFIG["usuarios"])):
         if arq.exists():
             shutil.copy2(arq, pasta / f"{marca}_{motivo}_{arq.name}")
     for velho in sorted(pasta.glob("*.json"))[:-60]:
         velho.unlink()
 
 
+def ler_times_da_liga(liga):
+    arq = arquivo_times(liga)
+    return json.loads(arq.read_text(encoding="utf-8")) if arq.exists() else {}
+
+
+def nome_em_uso(nome, exceto=None):
+    """O nome já é de outro time em alguma liga? (sem acento e maiúscula)"""
+    return any(C.sem_acento(n) == C.sem_acento(nome) and C.sem_acento(n) != C.sem_acento(exceto or "")
+               for liga in P.LIGAS for n in ler_times_da_liga(liga))
+
+
 def renomear_time(u, novo):
-    """Troca o nome do time do usuário em meus_times.json (a chave) e em usuarios.json. Chamar com TRAVA."""
+    """Troca o nome do time do usuário (a chave) nos times de todas as ligas e em usuarios.json. Chamar com TRAVA."""
     novo = " ".join((novo or "").split())
     if not 2 <= len(novo) <= 30:
         raise ValueError("O nome do time precisa ter de 2 a 30 caracteres.")
-    us, times = ler_usuarios(), C.ler_times()
-    antigo = next((n for n in times if C.sem_acento(n) == C.sem_acento(u["time"])), None)
-    if not antigo:
-        raise ValueError("Time não encontrado.")
-    if novo == antigo:
-        return antigo
-    if any(C.sem_acento(n) == C.sem_acento(novo) and n != antigo for n in times):
+    us = ler_usuarios()
+    if novo == u["time"]:
+        return novo
+    if nome_em_uso(novo, exceto=u["time"]):
         raise ValueError("Já existe um time com esse nome.")
     copia_de_seguranca("renomear")
-    # mesma ordem de antes, só a chave muda (o ranking desempata pela ordem de criação)
-    C.salvar_times({(novo if n == antigo else n): t for n, t in times.items()})
+    for liga in P.LIGAS:
+        times = ler_times_da_liga(liga)
+        antigo = next((n for n in times if C.sem_acento(n) == C.sem_acento(u["time"])), None)
+        if antigo:   # mesma ordem de antes, só a chave muda (o ranking desempata pela ordem de criação)
+            P.gravar_json(arquivo_times(liga), {(novo if n == antigo else n): t for n, t in times.items()})
     chave = chave_usuario(u["usuario"])
     us[chave]["time"] = novo
     salvar_usuarios(us)
@@ -301,7 +372,7 @@ def cadastrar(corpo, ip=None):
             raise ValueError(f"Você já tem uma conta: {ja['usuario']}. É uma por pessoa; use a aba Entrar.")
         if chave_usuario(usuario) in us:
             raise ValueError("Esse usuário já existe.")
-        if any(C.sem_acento(n) == C.sem_acento(nome_time) for n in times):
+        if nome_em_uso(nome_time):
             raise ValueError("Já existe um time com esse nome.")
         sal = secrets.token_hex(16)
         u = {"usuario": usuario, "sal": sal, "hash": hash_senha(senha, sal), "time": nome_time,
@@ -369,12 +440,31 @@ def mpv(dados, pid):
                                    dados.preco_antes_estreia.get(pid), dados.ultima_variacao.get(pid, 0.0))
 
 
+def variacao_estimada(dados, pid, pontos):
+    """Quanto o preço mudaria se o jogo terminasse com estes pontos (mesma conta do MPV, com K = 0)."""
+    r = dados.rodada_aberta() or dados.rodada_atual()
+    preco = dados.preco_atual(pid)
+    bruto = P.variacao_bruta(preco, pontos, dados.ultimo_jogo.get(pid, 0.0), dados.jogos_disputados.get(pid, 0),
+                             dados.ordem_rodada.get(r.numero, 1) if r else 1, dados.preco_antes_estreia.get(pid),
+                             dados.ultima_variacao.get(pid, 0.0))
+    return P.variacao_preco(preco, bruto)
+
+
 def info_jogador(dados, j):
     return {"id": j.player_id, "nome": j.nome, "pos": j.posicao, "time_id": j.time_id, "time": j.time,
             "lesionado": j.lesionado}
 
 
 # ---------------------------------------------------------------- rotas GET
+
+def parcial_do_jogo(dados, j):
+    """Placar do momento de um jogo em andamento (parcial), para as abas Rodadas e Visão geral."""
+    p = dados.ao_vivo.get(j["event_id"])
+    if not p:
+        return {}
+    return {"parcial": {"gols_mandante": p.get("gols_mandante", ""), "gols_visitante": p.get("gols_visitante", ""),
+                        "status": p.get("status", ""), "atualizado_em": (p.get("atualizado_em") or "").replace(" ", "T")}}
+
 
 def api_estado(dados, q):
     aberta, atual = dados.rodada_aberta(), dados.rodada_atual()
@@ -384,8 +474,8 @@ def api_estado(dados, q):
         "simulado": CONFIG["agora"] is not None,
         "rodadas": [{
             "numero": r.numero, "fase": r.fase, "inicio": iso(r.inicio), "fim": iso(r.fim), "status": r.status,
-            "jogos": [{k: j[k] for k in ("event_id", "data", "status", "mandante", "mandante_id", "visitante", "visitante_id",
-                                         "gols_mandante", "gols_visitante")}
+            "jogos": [{**{k: j[k] for k in ("event_id", "data", "status", "mandante", "mandante_id", "visitante", "visitante_id",
+                                            "gols_mandante", "gols_visitante")}, **parcial_do_jogo(dados, j)}
                       for j in r.jogos],
             "fora": [{k: j[k] for k in ("event_id", "data", "status", "mandante", "mandante_id", "visitante", "visitante_id",
                                         "gols_mandante", "gols_visitante")}
@@ -393,6 +483,7 @@ def api_estado(dados, q):
         } for r in dados.rodadas],
         "aberta": aberta.numero if aberta else None,
         "atual": atual.numero if atual else None,
+        "parcial_em": ao_vivo_atualizado(dados),
         "times": sorted(C.ler_times()),
         "clubes": sorted(({"id": i, "nome": n} for i, n in C.clubes(dados).items()), key=lambda c: c["nome"]),
         "formacoes": P.FORMACOES,
@@ -524,15 +615,58 @@ def api_ranking(dados, q):
     return {"rodada": alvo.numero, "status": alvo.status, "linhas": C.calcular_ranking(dados, alvo)}
 
 
+def ao_vivo_atualizado(dados):
+    """Hora da parcial mais recente ("AAAA-MM-DDTHH:MM"), ou None se não há jogo com parcial."""
+    horas = [p.get("atualizado_em") for p in dados.ao_vivo.values() if p.get("atualizado_em")]
+    return max(horas).replace(" ", "T") if horas else None
+
+
 def api_pontos(dados, q):
-    numero = int(q["rodada"]) if q.get("rodada") else max(dados.pontos_rodada, default=None)
+    numero = int(q["rodada"]) if q.get("rodada") else max([*dados.pontos_rodada, *dados.parciais], default=None)
     r = dados.rodada(numero) if numero else None
     if not r:
         return {"rodada": None, "linhas": []}
-    atu = sorted((a for a in dados.atuacoes if a.rodada == r.numero), key=lambda a: a.pontos, reverse=True)
-    return {"rodada": r.numero, "status": r.status, "fase": r.fase, "linhas": [
+    # oficiais (jogos encerrados) + parciais (jogos em andamento, marcados)
+    atu = [(a, False) for a in dados.atuacoes if a.rodada == r.numero]
+    atu += [(a, True) for a in dados.atuacoes_parciais if a.rodada == r.numero]
+    atu.sort(key=lambda x: x[0].pontos, reverse=True)
+    return {"rodada": r.numero, "status": r.status, "fase": r.fase,
+            "parcial_em": ao_vivo_atualizado(dados) if any(p for _, p in atu) else None, "linhas": [
         {**info_jogador(dados, dados.jogadores[a.player_id]), "adversario": a.adversario, "mando": a.mando,
-         "minutos": a.minutos, "pontos": a.pontos, "scouts": P.descricao_atuacao(a)} for a in atu]}
+         "minutos": a.minutos, "pontos": a.pontos, "scouts": P.descricao_atuacao(a), "parcial": parcial}
+        for a, parcial in atu]}
+
+
+def scouts_lista(scouts):
+    """[{sigla, descricao, qtd, pontos}] na ordem da tabela de scouts (positivos primeiro, como no Cartola)."""
+    return [{"sigla": k, "descricao": P.SCOUTS[k][0], "qtd": scouts[k], "pontos": round(scouts[k] * P.SCOUTS[k][1], 2)}
+            for k in P.SCOUTS if scouts.get(k)]
+
+
+def na_rodada(dados, j):
+    """Com a rodada em andamento: o jogo do jogador nela, com pontos e scouts (oficiais ou parciais),
+    ou a situação ("aguardando o jogo", "não entrou em campo", "sem jogo na rodada")."""
+    r = dados.rodada_atual()
+    if not r or r.status != "em andamento":
+        return None
+    jogo = next((x for x in r.jogos if j.time_id in (int(x["mandante_id"]), int(x["visitante_id"]))), None)
+    base = {"rodada": r.numero, "jogo": C.proximos_jogos(dados, r).get(j.time_id)}
+    a = next((a for a in dados.atuacoes if a.rodada == r.numero and a.player_id == j.player_id), None)
+    parcial = False
+    if not a:
+        a = next((a for a in dados.atuacoes_parciais if a.rodada == r.numero and a.player_id == j.player_id), None)
+        parcial = a is not None
+    if a:
+        return {**base, "pontos": a.pontos, "minutos": a.minutos, "parcial": parcial, "resultado": a.resultado,
+                "variacao": variacao_estimada(dados, j.player_id, a.pontos), "mpv": mpv(dados, j.player_id),
+                "parcial_em": ao_vivo_atualizado(dados) if parcial else None, "scouts": scouts_lista(a.scouts)}
+    if not jogo:
+        situacao = "sem jogo na rodada"
+    elif jogo["status"] in ("agendado", "ao vivo"):
+        situacao = "aguardando o jogo" if jogo["event_id"] not in dados.ao_vivo else "ainda não entrou em campo"
+    else:
+        situacao = "não entrou em campo"
+    return {**base, "pontos": None, "situacao": situacao}
 
 
 def api_jogador(dados, q):
@@ -570,7 +704,7 @@ def api_jogador(dados, q):
             "scouts": [{"sigla": k, "descricao": P.SCOUTS[k][0], "qtd": total_scouts[k],
                         "pontos": round(total_scouts[k] * P.SCOUTS[k][1], 2)}
                        for k in P.SCOUTS if total_scouts.get(k)],
-            "historico": historico}
+            "historico": historico, "na_rodada": na_rodada(dados, j)}
 
 
 def api_jogo(dados, q):
@@ -705,7 +839,17 @@ ROTAS = {"eu": api_eu, "estado": api_estado, "mercado": api_mercado, "time": api
 
 # ---------------------------------------------------------------- HTTP
 
+# fotos, escudos, bandeiras e fotos de técnicos: o navegador de quem acessa não guarda (pedidas de novo a cada vez)
+CACHE_IMAGEM = "no-store"
+
+
 class Handler(BaseHTTPRequestHandler):
+    # HTTP/1.1 com keep-alive: o navegador reaproveita a conexão para várias imagens e pedidos (metade das idas e
+    # voltas pela VPN). Toda resposta leva Content-Length. Conexão parada por `timeout` segundos é fechada e
+    # libera a thread.
+    protocol_version = "HTTP/1.1"
+    timeout = 15
+
     def _enviar(self, corpo, tipo, status=200, cache="no-store", etag=False):
         # etag: o navegador guarda a resposta e pergunta se mudou (If-None-Match); sem mudança, vai só um 304 vazio
         if etag:
@@ -752,7 +896,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._enviar(pagina_inicial(), "text/html; charset=utf-8", cache="no-cache", etag=True)
         # app instalável (PWA): manifesto e ícones, só os arquivos conhecidos da pasta web/
         if u.path == "/manifest.webmanifest":
-            return self._enviar((PAGINA.parent / "manifest.webmanifest").read_bytes(), "application/manifest+json", cache="max-age=3600")
+            nomes = " e ".join(v["nome"] for v in P.LIGAS.values())
+            manifesto = (PAGINA.parent / "manifest.webmanifest").read_text(encoding="utf-8").replace("__LIGA__", nomes)
+            return self._enviar(manifesto.encode("utf-8"), "application/manifest+json", cache="max-age=3600")
         if u.path == "/favicon.ico":
             u = u._replace(path="/icones/favicon-32.png")
         if u.path.startswith("/icones/"):
@@ -766,25 +912,25 @@ class Handler(BaseHTTPRequestHandler):
             arq = foto_tecnico(int(mid)) if mid.isdigit() else None
             if not arq:
                 return self._json({"erro": "sem foto"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache="max-age=604800")
+            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
         if u.path.startswith("/img/bandeira/"):
             cod = u.path.removeprefix("/img/bandeira/")
             arq = bandeira_pais(cod) if re.fullmatch(r"[A-Z]{2}", cod) else None
             if not arq:
                 return self._json({"erro": "sem bandeira"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache="max-age=604800")
+            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
         if u.path.startswith("/img/clube/"):
             tid = u.path.removeprefix("/img/clube/")
             arq = escudo_clube(int(tid)) if tid.isdigit() else None
             if not arq:
                 return self._json({"erro": "sem escudo"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache="max-age=604800")
+            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
         if u.path.startswith("/img/jogador/"):
             pid = u.path.removeprefix("/img/jogador/")
             arq = foto_jogador(int(pid)) if pid.isdigit() else None
             if not arq:
                 return self._json({"erro": "sem foto"}, 404)
-            return self._enviar(arq.read_bytes(), "image/png", cache="max-age=604800")
+            return self._enviar(arq.read_bytes(), "image/png", cache=CACHE_IMAGEM)
         rota = ROTAS.get(u.path.removeprefix("/api/")) if u.path.startswith("/api/") else None
         if not rota:
             return self._json({"erro": "não encontrado"}, 404)
@@ -792,7 +938,10 @@ class Handler(BaseHTTPRequestHandler):
         q["__usuario"] = usuario_da_sessao(self._token())
         q["__ip"] = self._origem()
         try:
-            self._json(rota(carregar(), q))
+            liga = liga_do_pedido(q)
+            if q["__usuario"]:
+                garantir_time(q["__usuario"], liga)
+            self._json(rota(carregar(liga), q))
         except (ValueError, C.ErroEscalacao) as e:
             self._json({"erro": str(e)}, 400)
         except SystemExit as e:  # carregar() sem CSV
@@ -817,7 +966,13 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(corpo)
 
     def do_POST(self):
+        # POST é raro (entrar, salvar escalação...): fecha a conexão no fim, para nunca sobrar corpo não lido nela
+        self.close_connection = True
         caminho = urlparse(self.path).path
+        try:
+            liga = liga_do_pedido({k: v[0] for k, v in parse_qs(urlparse(self.path).query).items()})
+        except ValueError as e:
+            return self._json({"erro": str(e)}, 400)
         if caminho not in ("/api/escalar", "/api/cadastro", "/api/entrar", "/api/sair", "/api/clube", "/api/nome-time"):
             return self._json({"erro": "não encontrado"}, 404)
         try:
@@ -838,13 +993,14 @@ class Handler(BaseHTTPRequestHandler):
             u = usuario_da_sessao(self._token())
             if not u:
                 return self._json({"erro": "Entre na sua conta."}, 401)
+            garantir_time(u, liga)
             if caminho == "/api/nome-time":
                 with TRAVA:
                     novo = renomear_time(u, corpo.get("nome"))
                 return self._json({"time": novo})
             if caminho == "/api/clube":
                 clube = int(corpo["clube"]) if corpo.get("clube") else None
-                dados = carregar()
+                dados = carregar(liga)
                 if clube and clube not in C.clubes(dados):
                     raise ValueError("Clube não está na competição.")
                 with TRAVA:
@@ -862,7 +1018,7 @@ class Handler(BaseHTTPRequestHandler):
             capitao = int(corpo["capitao"]) if corpo.get("capitao") else None
             reservas = {pos: int(pid) for pos, pid in (corpo.get("reservas") or {}).items() if pid}
             with TRAVA:
-                res = C.salvar_escalacao(carregar(), u["time"], corpo.get("formacao"), capitao, ids,
+                res = C.salvar_escalacao(carregar(liga), u["time"], corpo.get("formacao"), capitao, ids,
                                          reservas, corpo.get("luxo"), corpo.get("clube"))
             self._json(res)
         except (ValueError, KeyError, TypeError, C.ErroEscalacao) as e:
@@ -873,34 +1029,38 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Interface web local do fantasy da Champions.")
+    ap = argparse.ArgumentParser(description="Interface web local do fantasy (Champions, La Liga...).")
     ap.add_argument("--porta", type=int, default=8000)
+    # aceito e ignorado: o vigia antigo (um servidor por liga) ainda passa --liga até o próximo login
+    ap.add_argument("--liga", help=argparse.SUPPRESS)
     ap.add_argument("--host", default="127.0.0.1",
                     help="IP em que o servidor escuta. Para os amigos pela VPN, use o IP da VPN deste PC "
                          "(ex.: o 100.x do Tailscale). Evite 0.0.0.0: abre para toda a rede local")
     ap.add_argument("--usuarios", default=str(CONFIG["usuarios"]), help="arquivo das contas (padrão: usuarios.json)")
     ap.add_argument("--sem-tailscale", action="store_true",
                     help="não amarrar cada conta a uma pessoa do Tailscale (ligado sempre que --host não é 127.0.0.1)")
-    ap.add_argument("--dados", default=str(P.PASTA_DADOS))
+    ap.add_argument("--dados", default=str(CONFIG["dados"]), help="pasta de dados da Champions (testes)")
     ap.add_argument("--agora", help='simula outra data, ex.: "2026-11-20 12:00"')
     ap.add_argument("--forcar-mercado", action="store_true",
                     help="abre o mercado da próxima rodada mesmo com uma rodada em andamento (para testar)")
-    ap.add_argument("--times", default=str(C.ARQ_TIMES), help="arquivo dos times (padrão: meus_times.json)")
+    ap.add_argument("--times", help="arquivo dos times da Champions, para testes (as outras ligas: <nome>_<liga>.json)")
     ap.add_argument("--abrir", action="store_true", help="abre o navegador ao subir")
     args = ap.parse_args()
 
     CONFIG["dados"] = Path(args.dados)
     CONFIG["agora"] = datetime.strptime(args.agora, "%Y-%m-%d %H:%M") if args.agora else None
     CONFIG["forcar_mercado"] = args.forcar_mercado
-    C.ARQ_TIMES = Path(args.times)
+    CONFIG["times"] = Path(args.times) if args.times else None
+    C.ARQ_TIMES = arquivo_times(P.LIGA_PADRAO)
     CONFIG["usuarios"] = Path(args.usuarios)
     CONFIG["tailscale"] = args.host != "127.0.0.1" and not args.sem_tailscale
     CONFIG["host"] = args.host
     carregar()  # falha logo se faltar CSV
+    threading.Thread(target=manter_cache_quente, daemon=True).start()   # já calcula as outras ligas e segue atualizando
 
     srv = ThreadingHTTPServer((args.host, args.porta), Handler)
     url = f"http://{'localhost' if args.host == '127.0.0.1' else args.host}:{args.porta}"
-    print(f"Fantasy da Champions em {url}  (Ctrl+C para parar)", flush=True)
+    print(f"Fantasy ({', '.join(v['nome'] for v in P.LIGAS.values())}) em {url}  (Ctrl+C para parar)", flush=True)
     if CONFIG["agora"]:
         print(f"Simulando a data {args.agora}; times em {C.ARQ_TIMES}", flush=True)
     if args.forcar_mercado:
